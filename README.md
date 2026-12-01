@@ -72,6 +72,7 @@ Atlas/
 │   │   ├── drafts.ts           Stores drafts as status 'draft' rows; Save applies edits and marks them saved
 │   │   ├── summary.ts          GET /v1/today (Macros button), GET /v1/exercises (Exercises button)
 │   │   ├── progress.ts         GET /v1/progress: daily totals vs. goals, top weight per exercise
+│   │   ├── history.ts          GET /v1/history/months/:month (calendar dots), /v1/history/days/:date (one day's log)
 │   │   ├── auth.ts             Sign-up, sign-in, sign-out; checks the session token on every /v1 route
 │   │   ├── profile.ts          GET /v1/me, POST /v1/profile (first sign-in questions)
 │   │   ├── macros.ts           Daily calorie and macro goals from the profile
@@ -102,11 +103,13 @@ Atlas/
 │   │   │   ├── sign-in.tsx       Sign in or create an account (username + password)
 │   │   │   ├── about-you.tsx     First sign-in questions, then the daily targets they give
 │   │   │   ├── profile.tsx       "Your info" (person icon on Home): change those answers
+│   │   │   ├── day/[date].tsx    One day's saved meals and workouts (opened from the calendar)
 │   │   │   └── index.tsx         Home screen: chat feed, "Chat with Atlas" composer, Macros / Exercises
-│   │   ├── components/atlas/   Home screen parts (chat feed, composer, sheets), sign-in form parts,
-│   │   │                       and profile-screen.tsx (shared by about-you and profile)
+│   │   ├── components/atlas/   Home screen parts (chat feed, composer, sheets, calendar), sign-in form
+│   │   │                       parts, day-screen.tsx, and profile-screen.tsx (shared by about-you and profile)
 │   │   ├── components/         Other reusable UI (themed text/views, etc.)
 │   │   ├── lib/api.ts          Finds the API's address; typed calls for the endpoints the app uses
+│   │   ├── lib/dates.ts        Calendar dates (YYYY-MM-DD) in the device's time zone
 │   │   ├── lib/auth.tsx        Session state: restore on launch, sign in / up / out
 │   │   ├── lib/session-store*  Where the session token is kept (Keychain / Keystore; localStorage on web)
 │   │   ├── constants/theme.ts  Colors (AtlasColors) and fonts
@@ -237,10 +240,14 @@ Then **Home**. Everything on it comes from the API and database.
   changes grams (meals) or sets, reps, and weight (workouts), with totals updating as
   you type. Nothing counts until you tap Save. Saying a correction ("make that 4 sets")
   replaces the draft.
+- **USDA / Estimated tags:** tap the tag on any food to see what both tags mean.
 - **Macros** (bottom left): today's calories and protein / carbs / fat against your
   goals, from saved meals only, plus today's meals.
 - **Exercises** (bottom right): each saved exercise with its last session, filtered by
   Push / Pull / Legs. Tap one to start a message with its name.
+- **Calendar** (calendar icon next to ATLAS): drops down a month, with a green dot on days
+  with saved meals and a blue dot on days with saved workouts. Tap today or any earlier day
+  to open a screen with everything saved that day. Back returns to the calendar.
 
 ## Configuration (`.env`)
 

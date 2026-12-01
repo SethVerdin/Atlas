@@ -54,6 +54,7 @@ function Screens() {
       <Stack.Protected guard={signedIn && !needsProfile}>
         <Stack.Screen name="index" />
         <Stack.Screen name="profile" />
+        <Stack.Screen name="day/[date]" />
       </Stack.Protected>
       <Stack.Protected guard={needsProfile}>
         <Stack.Screen name="about-you" />

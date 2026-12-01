@@ -49,6 +49,53 @@ export type DraftView = MealView | WorkoutView;
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
+export type MealItemView = MealView["items"][number];
+export type WorkoutEntryView = WorkoutView["entries"][number];
+
+/** The meal_items columns toMealItem needs (table alias `i`). */
+export const MEAL_ITEM_COLUMNS = `i.item_id, i.name, i.grams, i.source, i.fdc_id, i.estimate_basis,
+            i.kcal_per_100g, i.protein_per_100g, i.carbs_per_100g, i.fat_per_100g, i.kcal, i.protein_g, i.carbs_g, i.fat_g`;
+
+/** One meal_items row as the app shows it. PostgreSQL numerics arrive as strings. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped pg row
+export function toMealItem(r: any): MealItemView {
+  return {
+    itemId: r.item_id,
+    name: r.name,
+    grams: Number(r.grams),
+    source: r.source,
+    fdcId: r.fdc_id,
+    estimateBasis: r.estimate_basis,
+    per100g: {
+      kcal: Number(r.kcal_per_100g),
+      protein_g: Number(r.protein_per_100g),
+      carbs_g: Number(r.carbs_per_100g),
+      fat_g: Number(r.fat_per_100g),
+    },
+    totals: { kcal: Number(r.kcal), protein_g: Number(r.protein_g), carbs_g: Number(r.carbs_g), fat_g: Number(r.fat_g) },
+  };
+}
+
+/** Sums unrounded item values, then rounds once (matches GET /v1/today). */
+export function sumItems(items: MealItemView[]): Per100g {
+  const sum = (k: keyof Per100g) => items.reduce((t, i) => t + i.totals[k], 0);
+  return { kcal: Math.round(sum("kcal")), protein_g: round1(sum("protein_g")), carbs_g: round1(sum("carbs_g")), fat_g: round1(sum("fat_g")) };
+}
+
+/** One workout_logs row (joined to exercises for the name) as the app shows it. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped pg row
+export function toWorkoutEntry(r: any): WorkoutEntryView {
+  return {
+    logId: r.log_id,
+    exerciseId: r.exercise_id,
+    name: r.name,
+    sets: r.sets,
+    reps: r.reps,
+    weight: r.weight === null ? null : Number(r.weight),
+    unit: r.unit,
+  };
+}
+
 /** Stores the turn's draft, replacing the user's earlier unsaved draft of the same kind. */
 export async function storeDraft(
   client: Queryable,
@@ -133,8 +180,7 @@ export async function loadDraftViews(userId: number, messageIds: number[], q: Qu
   if (!messageIds.length) return views;
 
   const meals = await q.query(
-    `select m.chat_message_id, m.status, m.meal_type, i.item_id, i.name, i.grams, i.source, i.fdc_id, i.estimate_basis,
-            i.kcal_per_100g, i.protein_per_100g, i.carbs_per_100g, i.fat_per_100g, i.kcal, i.protein_g, i.carbs_g, i.fat_g
+    `select m.chat_message_id, m.status, m.meal_type, ${MEAL_ITEM_COLUMNS}
      from meals m join meal_items i using (meal_id)
      where m.user_id = $1 and m.chat_message_id = any($2)
      order by i.item_id`,
@@ -146,28 +192,10 @@ export async function loadDraftViews(userId: number, messageIds: number[], q: Qu
       view = { type: "meal", status: r.status, mealType: r.meal_type, items: [], totals: { kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0 } };
       views.set(r.chat_message_id, view);
     }
-    const totals = { kcal: Number(r.kcal), protein_g: Number(r.protein_g), carbs_g: Number(r.carbs_g), fat_g: Number(r.fat_g) };
-    view.items.push({
-      itemId: r.item_id,
-      name: r.name,
-      grams: Number(r.grams),
-      source: r.source,
-      fdcId: r.fdc_id,
-      estimateBasis: r.estimate_basis,
-      per100g: {
-        kcal: Number(r.kcal_per_100g),
-        protein_g: Number(r.protein_per_100g),
-        carbs_g: Number(r.carbs_per_100g),
-        fat_g: Number(r.fat_per_100g),
-      },
-      totals,
-    });
+    view.items.push(toMealItem(r));
   }
-  // Sum unrounded item values, then round once (matches GET /v1/today).
   for (const view of views.values()) {
-    if (view.type !== "meal") continue;
-    const sum = (k: keyof Per100g) => view.items.reduce((t, i) => t + i.totals[k], 0);
-    view.totals = { kcal: Math.round(sum("kcal")), protein_g: round1(sum("protein_g")), carbs_g: round1(sum("carbs_g")), fat_g: round1(sum("fat_g")) };
+    if (view.type === "meal") view.totals = sumItems(view.items);
   }
 
   const workouts = await q.query(
@@ -183,15 +211,7 @@ export async function loadDraftViews(userId: number, messageIds: number[], q: Qu
       view = { type: "workout", status: r.status, entries: [] };
       views.set(r.chat_message_id, view);
     }
-    view.entries.push({
-      logId: r.log_id,
-      exerciseId: r.exercise_id,
-      name: r.name,
-      sets: r.sets,
-      reps: r.reps,
-      weight: r.weight === null ? null : Number(r.weight),
-      unit: r.unit,
-    });
+    view.entries.push(toWorkoutEntry(r));
   }
   return views;
 }

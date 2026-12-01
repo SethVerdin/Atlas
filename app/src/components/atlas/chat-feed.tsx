@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { AtlasIcon } from '@/components/atlas/icon';
+import { SourceTag } from '@/components/atlas/source-tag';
 import { AtlasColors as C } from '@/constants/theme';
 import type { ChatMessage, DraftEdits, Macros, MealDraft, MealItem, WorkoutDraft, WorkoutEntry } from '@/lib/api';
 
@@ -169,7 +170,8 @@ function WorkoutCard({ draft, onSave }: { draft: WorkoutDraft; onSave: (edits: D
   );
 }
 
-function EntrySummary({ entry }: { entry: WorkoutEntry }) {
+/** One exercise line. Also used by the day screen. */
+export function EntrySummary({ entry }: { entry: WorkoutEntry }) {
   return (
     <View style={styles.gap2}>
       <Text style={styles.cardTitle}>{entry.name}</Text>
@@ -242,12 +244,7 @@ function MealDraftCard({ draft, onSave }: { draft: MealDraft; onSave: (edits: Dr
         />
       ))}
 
-      <View style={[styles.rowBetween, styles.totals]}>
-        <Text style={styles.totalKcal}>{Math.round(totals.kcal)} kcal</Text>
-        <Text style={styles.secondary}>P {round1(totals.protein_g)} g</Text>
-        <Text style={styles.secondary}>C {round1(totals.carbs_g)} g</Text>
-        <Text style={styles.secondary}>F {round1(totals.fat_g)} g</Text>
-      </View>
+      <MealTotals totals={totals} />
 
       {!saved && (
         <DraftActions
@@ -265,8 +262,8 @@ function MealDraftCard({ draft, onSave }: { draft: MealDraft; onSave: (edits: Dr
   );
 }
 
-function FoodRow({ item, kcal, grams }: { item: MealItem; kcal: number; grams: ReactNode }) {
-  const usda = item.source === 'usda';
+/** One food with its source tag; `grams` is the edit box while editing. Also used by the day screen. */
+export function FoodRow({ item, kcal, grams }: { item: MealItem; kcal: number; grams?: ReactNode }) {
   return (
     <View style={[styles.rowBetween, styles.gap8]}>
       <View style={[styles.gap3, styles.shrink]}>
@@ -281,15 +278,23 @@ function FoodRow({ item, kcal, grams }: { item: MealItem; kcal: number; grams: R
           </Text>
         )}
         <View style={styles.tagRow}>
-          <View style={[styles.tag, { backgroundColor: usda ? C.usdaBg : C.estimatedBg }]}>
-            <Text style={[styles.tagText, { color: usda ? C.usdaFg : C.estimatedFg }]}>
-              {usda ? 'USDA' : 'ESTIMATED'}
-            </Text>
-          </View>
+          <SourceTag source={item.source} />
           {item.estimateBasis && <Text style={[styles.basis, styles.shrink]}>{item.estimateBasis}</Text>}
         </View>
       </View>
       <Text style={styles.kcal}>{Math.round(kcal)} kcal</Text>
+    </View>
+  );
+}
+
+/** The totals line at the bottom of a meal. Also used by the day screen. */
+export function MealTotals({ totals }: { totals: Macros }) {
+  return (
+    <View style={[styles.rowBetween, styles.totals]}>
+      <Text style={styles.totalKcal}>{Math.round(totals.kcal)} kcal</Text>
+      <Text style={styles.secondary}>P {round1(totals.protein_g)} g</Text>
+      <Text style={styles.secondary}>C {round1(totals.carbs_g)} g</Text>
+      <Text style={styles.secondary}>F {round1(totals.fat_g)} g</Text>
     </View>
   );
 }
@@ -467,10 +472,8 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   foodName: { fontSize: 14, fontWeight: '500', color: C.text },
   tagRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  tag: { borderRadius: 6, paddingVertical: 2, paddingHorizontal: 6 },
-  tagText: { fontSize: 11, fontWeight: '600', letterSpacing: 0.5 },
   basis: { fontSize: 12, color: C.textSecondary },
-  kcal: { fontSize: 14, color: C.textBody },
+  kcal: { flexShrink: 0, fontSize: 14, color: C.textBody },
   totals: { borderTopWidth: 1, borderTopColor: C.border, paddingTop: 10 },
   totalKcal: { fontSize: 13, fontWeight: '600', color: C.text },
   editRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
