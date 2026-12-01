@@ -122,6 +122,12 @@ returned it in the same turn.
       session per day trained. `topWeight` is that day's heaviest weight in `unit` (the
       user's lb/kg; rows logged in the other unit are converted), and `reps` is the most
       reps at that weight. `topWeight: null` means only bodyweight sets that day.
+  - `GET /v1/history/months/:month?timeZone=` (`api/src/history.ts`, month as `YYYY-MM`)
+    feeds the calendar's dots: `{ month, days: [{ date, hasMeals, hasWorkouts }] }`, only
+    days with something saved. `GET /v1/history/days/:date?timeZone=` (`YYYY-MM-DD`) feeds
+    the day screen: `{ date, totals, meals, workouts }`. Each meal has its items and
+    totals, and each workout its entries, in the same shape as the chat drafts. An
+    invalid month or date → 400. A day with nothing saved returns empty lists.
   - **Tools are sent.** The temporary `NO_TOOLS_NOTE` from the first version is gone.
   - **Output cap.** `maxOutputTokens` (in `context.ts`) is 4096 because it counts
     Gemini's internal thinking tokens as well as the reply. At 800, thinking (often
@@ -140,7 +146,7 @@ returned it in the same turn.
 - **Not built yet:** in-app
   speech-to-text on iOS/Android (Expo Go has no speech module; the composer takes typed
   text, and the keyboard's dictation works. On web it listens via the Web Speech API),
-  and a progress screen in the app (its data endpoint, `GET /v1/progress`, exists).
+  and progress charts in the app (their data endpoint, `GET /v1/progress`, exists).
 - **Database fit:** drafts are item-based, matching the `meals` + `meal_items` tables
   (each food keeps its grams, source, and per-100 g values). A `usda` item needs an
   `fdc_id` and an `estimated` item needs an `estimate_basis`. A workout draft with

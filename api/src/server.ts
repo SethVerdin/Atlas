@@ -3,6 +3,7 @@ import { registerAuth } from "./auth";
 import { registerChatRoutes } from "./chat";
 import { config } from "./config";
 import { db } from "./db";
+import { registerHistoryRoutes } from "./history";
 import { MigrationError, pendingMigrations } from "./migrations";
 import { registerProfileRoutes } from "./profile";
 import { registerProgressRoutes } from "./progress";
@@ -25,6 +26,7 @@ app.register(registerProfileRoutes);
 app.register(registerChatRoutes);
 app.register(registerSummaryRoutes);
 app.register(registerProgressRoutes);
+app.register(registerHistoryRoutes);
 
 const OUTDATED_HINT = "Run `npm run db:migrate` to apply them (keeps your data).";
 

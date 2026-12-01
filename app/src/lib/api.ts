@@ -21,7 +21,7 @@ function resolveApiUrl(): string {
 
 export const API_URL = resolveApiUrl();
 
-// ---- Types returned by the API (see api/src/chat.ts, drafts.ts, summary.ts) ----
+// ---- Types returned by the API (see api/src/chat.ts, drafts.ts, summary.ts, history.ts) ----
 
 export type Macros = { kcal: number; protein_g: number; carbs_g: number; fat_g: number };
 
@@ -77,6 +77,18 @@ export type SavedExercise = {
   category: 'push' | 'pull' | 'legs' | 'core' | 'other';
   last: string;
   when: string;
+};
+
+/** A day with something saved, for the calendar. Days with nothing are left out. `date` is YYYY-MM-DD. */
+export type LoggedDay = { date: string; hasMeals: boolean; hasWorkouts: boolean };
+
+/** Everything saved on one day. */
+export type DayLog = {
+  date: string;
+  totals: Macros;
+  meals: { id: number; mealType: string; time: string; items: MealItem[]; totals: Macros }[];
+  /** One per saved workout, oldest first. */
+  workouts: { time: string; entries: WorkoutEntry[] }[];
 };
 
 export type Sex = 'male' | 'female' | 'other';
@@ -168,6 +180,16 @@ export async function getToday(): Promise<Today> {
 
 export async function getExercises(): Promise<SavedExercise[]> {
   return (await request<{ exercises: SavedExercise[] }>(`/v1/exercises${tzQuery()}`)).exercises;
+}
+
+/** The days with saved meals or workouts in a month (YYYY-MM). */
+export async function getLoggedDays(month: string): Promise<LoggedDay[]> {
+  return (await request<{ days: LoggedDay[] }>(`/v1/history/months/${month}${tzQuery()}`)).days;
+}
+
+/** The meals and workouts saved on one day (YYYY-MM-DD). */
+export async function getDayLog(date: string): Promise<DayLog> {
+  return request<DayLog>(`/v1/history/days/${encodeURIComponent(date)}${tzQuery()}`);
 }
 
 // ---- Account ----

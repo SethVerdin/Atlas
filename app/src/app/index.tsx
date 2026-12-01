@@ -1,10 +1,11 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomBar, type Panel } from '@/components/atlas/bottom-bar';
+import { CalendarDropdown } from '@/components/atlas/calendar-dropdown';
 import { ChatFeed } from '@/components/atlas/chat-feed';
 import { Composer } from '@/components/atlas/composer';
 import { ExercisesSheet } from '@/components/atlas/exercises-sheet';
@@ -34,7 +35,9 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const { signOut } = useAuth();
   const router = useRouter();
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [panel, setPanel] = useState<Panel | 'calendar' | null>(null);
+  // The calendar drops down from the bottom edge of the header.
+  const [headerHeight, setHeaderHeight] = useState(0);
   const composerRef = useRef<TextInput>(null);
   const [draftText, setDraftText] = useState('');
 
@@ -65,6 +68,11 @@ export default function HomeScreen() {
     refreshSheet(next);
   };
   const close = () => setPanel(null);
+
+  const toggleCalendar = () => {
+    Keyboard.dismiss(); // leaves room for the whole month
+    setPanel(panel === 'calendar' ? null : 'calendar');
+  };
 
   /** Closes any sheet and puts the cursor in the composer, optionally with starting text. */
   const compose = (text?: string) => {
@@ -109,7 +117,9 @@ export default function HomeScreen() {
       <View style={styles.column}>
         {/* Header and feed; sheets open over this area, above the composer. */}
         <View style={styles.main}>
-          <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
+          <View
+            onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
+            style={[styles.header, { paddingTop: insets.top + 16 }]}>
             <View style={styles.titleBlock}>
               <Text style={styles.date}>{date}</Text>
               <Text accessibilityRole="header" style={styles.title}>
@@ -118,6 +128,20 @@ export default function HomeScreen() {
             </View>
             <View style={styles.headerRight}>
               <Text style={styles.brand}>ATLAS</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Calendar"
+                accessibilityHint="See what you logged on past days"
+                accessibilityState={{ expanded: panel === 'calendar' }}
+                onPress={toggleCalendar}
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.headerButton,
+                  panel === 'calendar' && styles.headerButtonActive,
+                  pressed && styles.pressed,
+                ]}>
+                <AtlasIcon name="calendar" size={16} color={panel === 'calendar' ? C.onAccent : C.textSecondary} />
+              </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Your info"
@@ -139,7 +163,20 @@ export default function HomeScreen() {
 
           <ChatFeed messages={messages} sending={sending} error={chatError} onSave={save} />
 
-          {panel && (
+          {/* Starts below the header, so the calendar button stays tappable to close it. The
+              calendar stays open behind a day's screen, so going back returns to it. */}
+          {panel === 'calendar' && (
+            <View style={[StyleSheet.absoluteFill, { top: headerHeight }]}>
+              <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={StyleSheet.absoluteFill}>
+                <Pressable accessibilityLabel="Close" onPress={close} style={styles.scrim} />
+              </Animated.View>
+              <CalendarDropdown
+                onPick={(picked) => router.navigate({ pathname: '/day/[date]', params: { date: picked } })}
+              />
+            </View>
+          )}
+
+          {panel && panel !== 'calendar' && (
             <View style={StyleSheet.absoluteFill}>
               <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={StyleSheet.absoluteFill}>
                 <Pressable accessibilityLabel="Close" onPress={close} style={styles.scrim} />
@@ -174,7 +211,7 @@ export default function HomeScreen() {
             onSend={send}
             busy={sending !== null}
           />
-          <BottomBar active={panel} onPress={toggle} />
+          <BottomBar active={panel === 'calendar' ? null : panel} onPress={toggle} />
         </View>
       </View>
     </KeyboardAvoidingView>
@@ -192,11 +229,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 12,
   },
-  titleBlock: { gap: 2 },
+  titleBlock: { gap: 2, flexShrink: 1 },
   date: { fontSize: 13, color: C.textSecondary },
   title: { fontSize: 30, fontWeight: '700', letterSpacing: -0.5, color: C.text },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  // Round header buttons (your info, sign out).
+  // Round header buttons (calendar, your info, sign out).
   headerButton: {
     width: 32,
     height: 32,
@@ -207,6 +244,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.border,
   },
+  headerButtonActive: { backgroundColor: C.accent, borderColor: C.accent },
   pressed: { opacity: 0.8 },
   brand: { fontSize: 15, fontWeight: '700', letterSpacing: 3, color: C.accent },
   scrim: { flex: 1, backgroundColor: C.scrim },
