@@ -5,6 +5,8 @@
 //
 // Saving the profile recalculates the daily goals (src/macros.ts), replacing any
 // earlier ones. The app always sends metric; `units` is only how weights are shown.
+// The first save also records the starting weight, which never changes after that;
+// a weigh-in (src/weights.ts) updates the weight and goals like a save does.
 
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -24,7 +26,7 @@ const ProfileBody = z.object({
 /** What the app knows about the signed-in user. */
 export async function loadMe(userId: number) {
   const { rows } = await db.query(
-    `select username, weight_unit, sex, age, height_cm, weight_kg, body_goal, profile_completed_at,
+    `select username, weight_unit, sex, age, height_cm, weight_kg, starting_weight_kg, body_goal, profile_completed_at,
             goal_kcal, goal_protein_g, goal_carbs_g, goal_fat_g
      from users where user_id = $1`,
     [userId],
@@ -39,6 +41,8 @@ export async function loadMe(userId: number) {
           age: u.age,
           heightCm: Number(u.height_cm),
           weightKg: Number(u.weight_kg),
+          // Where they started (005); weightKg follows their latest weigh-in.
+          startingWeightKg: Number(u.starting_weight_kg ?? u.weight_kg),
           goal: u.body_goal,
         }
       : null,
@@ -62,6 +66,7 @@ export async function registerProfileRoutes(app: FastifyInstance) {
     await db.query(
       `update users set sex = $2, age = $3, height_cm = $4, weight_kg = $5, body_goal = $6, weight_unit = $7,
               goal_kcal = $8, goal_protein_g = $9, goal_carbs_g = $10, goal_fat_g = $11,
+              starting_weight_kg = coalesce(starting_weight_kg, $5),
               profile_completed_at = coalesce(profile_completed_at, now())
        where user_id = $1`,
       [

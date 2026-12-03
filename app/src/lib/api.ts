@@ -91,7 +91,44 @@ export type DayLog = {
   workouts: { time: string; entries: WorkoutEntry[] }[];
 };
 
-export type Sex = 'male' | 'female' | 'other';
+/** How far back the progress graphs go: 30, 90, or 365 days, or everything. */
+export type ProgressRange = '30' | '90' | '365' | 'all';
+
+/** Weigh-ins in a range (api/src/weights.ts), in the user's unit. `from` is null for "all". */
+export type WeightLog = {
+  range: ProgressRange;
+  from: string | null;
+  to: string;
+  unit: 'lb' | 'kg';
+  /** Today's weigh-in, if logged. */
+  today: number | null;
+  /** The weight from the first "About you" and its day (YYYY-MM-DD); it never changes. */
+  start: { date: string | null; weight: number } | null;
+  entries: { date: string; weight: number }[];
+};
+
+/** One exercise's top set on each day it was trained (api/src/progress.ts). */
+export type StrengthLog = {
+  exercise: { exerciseId: number; name: string; category: SavedExercise['category'] };
+  range: ProgressRange;
+  from: string | null;
+  to: string;
+  unit: 'lb' | 'kg';
+  /** `topWeight` null = only bodyweight sets that day; `reps` = most reps at the top weight. */
+  sessions: { date: string; topWeight: number | null; reps: number }[];
+};
+
+/** One saved meal (api/src/meals.ts). `date` is YYYY-MM-DD. */
+export type SavedMeal = {
+  id: number;
+  mealType: string;
+  date: string;
+  time: string;
+  items: MealItem[];
+  totals: Macros;
+};
+
+export type Sex ='male' | 'female' | 'other';
 export type BodyGoal = 'lose' | 'maintain' | 'gain';
 
 /** Answers to the first sign-in questions. Always metric; `units` is how weights are shown. */
@@ -101,7 +138,8 @@ export type Profile = { sex: Sex; age: number; heightCm: number; weightKg: numbe
 export type Me = {
   username: string;
   units: 'lb' | 'kg';
-  profile: Profile | null;
+  /** `weightKg` follows the latest weigh-in; `startingWeightKg` is where the user began. */
+  profile: (Profile & { startingWeightKg: number }) | null;
   goals: Today['goals'];
 };
 
@@ -190,6 +228,38 @@ export async function getLoggedDays(month: string): Promise<LoggedDay[]> {
 /** The meals and workouts saved on one day (YYYY-MM-DD). */
 export async function getDayLog(date: string): Promise<DayLog> {
   return request<DayLog>(`/v1/history/days/${encodeURIComponent(date)}${tzQuery()}`);
+}
+
+/** One saved meal with its foods. */
+export async function getMeal(id: number): Promise<SavedMeal> {
+  return request<SavedMeal>(`/v1/meals/${id}${tzQuery()}`);
+}
+
+/** Changes the grams of a saved meal's foods. Returns the updated meal. */
+export async function updateMeal(id: number, items: { itemId: number; grams: number }[]): Promise<SavedMeal> {
+  return request<SavedMeal>(`/v1/meals/${id}${tzQuery()}`, { items });
+}
+
+const withTz = (path: string, params: Record<string, string>) => {
+  const tz = timeZone();
+  const query = new URLSearchParams(tz ? { ...params, timeZone: tz } : params);
+  return `${path}?${query}`;
+};
+
+export async function getWeights(range: ProgressRange): Promise<WeightLog> {
+  return request<WeightLog>(withTz('/v1/weights', { range }));
+}
+
+/**
+ * Logs today's weight in the user's unit, replacing an earlier weigh-in today. It also
+ * becomes the profile weight (and the goals follow it); returns the updated user.
+ */
+export async function logWeight(weight: number): Promise<Me> {
+  return (await request<{ me: Me }>(withTz('/v1/weights', {}), { weight })).me;
+}
+
+export async function getStrength(exerciseId: number, range: ProgressRange): Promise<StrengthLog> {
+  return request<StrengthLog>(withTz(`/v1/progress/exercises/${exerciseId}`, { range }));
 }
 
 // ---- Account ----

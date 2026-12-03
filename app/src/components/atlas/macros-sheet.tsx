@@ -1,5 +1,6 @@
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { AtlasIcon } from '@/components/atlas/icon';
 import { Sheet } from '@/components/atlas/sheet';
 import { AtlasColors as C } from '@/constants/theme';
 import type { Today } from '@/lib/api';
@@ -11,12 +12,14 @@ type Props = {
   onClose: () => void;
   /** Focuses the composer, from the "not logged yet" row. */
   onLogMeal: () => void;
+  /** Opens a saved meal's screen, where its foods can be seen and edited. */
+  onOpenMeal: (id: number) => void;
 };
 
 /** Bar width; with no goal set, an empty bar. */
 const share = (got: number, goal: number | null) => `${goal ? Math.min(100, (got / goal) * 100) : 0}%` as const;
 
-export function MacrosSheet({ today, error, top, onClose, onLogMeal }: Props) {
+export function MacrosSheet({ today, error, top, onClose, onLogMeal, onOpenMeal }: Props) {
   if (!today) {
     return (
       <Sheet title="Today's macros" top={top} onClose={onClose}>
@@ -73,15 +76,23 @@ export function MacrosSheet({ today, error, top, onClose, onLogMeal }: Props) {
         <View style={styles.gap8}>
           <Text style={styles.sectionLabel}>MEALS</Text>
           {meals.map((m) => (
-            <View key={m.id} style={[styles.rowBetween, styles.meal]}>
+            <Pressable
+              key={m.id}
+              accessibilityRole="button"
+              accessibilityHint="Shows what you ate, and lets you edit it"
+              onPress={() => onOpenMeal(m.id)}
+              style={({ pressed }) => [styles.rowBetween, styles.meal, pressed && styles.pressed]}>
               <View style={styles.gap2}>
                 <Text style={styles.mealName}>{m.name}</Text>
                 <Text style={styles.secondary13}>
                   {m.time} · {m.itemCount} {m.itemCount === 1 ? 'item' : 'items'}
                 </Text>
               </View>
-              <Text style={styles.mealKcal}>{m.kcal} kcal</Text>
-            </View>
+              <View style={styles.mealRight}>
+                <Text style={styles.mealKcal}>{m.kcal} kcal</Text>
+                <AtlasIcon name="chevron" size={18} color={C.textSecondary} />
+              </View>
+            </Pressable>
           ))}
           {nextMeal ? (
             <Pressable
@@ -116,6 +127,8 @@ const styles = StyleSheet.create({
   meal: { backgroundColor: C.surface2, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 14 },
   mealName: { fontSize: 15, fontWeight: '500', color: C.text },
   mealKcal: { fontSize: 15, color: C.text },
+  mealRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pressed: { opacity: 0.7 },
   emptyMeal: {
     borderWidth: 1,
     borderStyle: 'dashed',

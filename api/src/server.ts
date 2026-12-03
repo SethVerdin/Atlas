@@ -4,10 +4,12 @@ import { registerChatRoutes } from "./chat";
 import { config } from "./config";
 import { db } from "./db";
 import { registerHistoryRoutes } from "./history";
+import { registerMealRoutes } from "./meals";
 import { MigrationError, pendingMigrations } from "./migrations";
 import { registerProfileRoutes } from "./profile";
 import { registerProgressRoutes } from "./progress";
 import { registerSummaryRoutes } from "./summary";
+import { registerWeightRoutes } from "./weights";
 
 const app = Fastify({ logger: true });
 
@@ -27,6 +29,8 @@ app.register(registerChatRoutes);
 app.register(registerSummaryRoutes);
 app.register(registerProgressRoutes);
 app.register(registerHistoryRoutes);
+app.register(registerMealRoutes);
+app.register(registerWeightRoutes);
 
 const OUTDATED_HINT = "Run `npm run db:migrate` to apply them (keeps your data).";
 

@@ -119,7 +119,9 @@ const styles = StyleSheet.create({
     maxHeight: MAX_INPUT_HEIGHT,
     padding: 0,
     textAlignVertical: 'top',
-    // No browser focus ring on web: the box's lime border shows focus instead.
+    // No browser focus ring on web: the box's lime border shows focus instead. Chrome ignores
+    // outlineWidth: 0 alone (its default ring has style auto), so set the style too.
+    outlineStyle: 'solid',
     outlineWidth: 0,
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },

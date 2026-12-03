@@ -16,3 +16,8 @@
 #atlas-composer::-webkit-scrollbar {
   display: none;
 }
+
+/* Password fields have their own show/hide button (Field in form.tsx); hide Edge's built-in one. */
+input::-ms-reveal {
+  display: none;
+}

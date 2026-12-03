@@ -29,9 +29,10 @@ from `.env.example` for you.
 
 ## Tables
 
-Eight tables, designed from the app mockup (Today chat, Today's macros, Saved exercises)
-plus sign-in, and kept simple on purpose. Limits to handle later are in
-[`database-known-issues.md`](database-known-issues.md). A ninth table,
+Nine tables, designed from the app mockup (Today chat, Today's macros, Saved exercises)
+plus sign-in and the Progress screen's weigh-ins, and kept simple on purpose. Limits to
+handle later are in
+[`database-known-issues.md`](database-known-issues.md). A tenth table,
 `schema_migrations`, only records which migrations have run (see
 [Migrations](#migrations)).
 
@@ -46,6 +47,7 @@ erDiagram
     users ||--o{ workout_logs : logs
     users |o--o{ exercises : "creates (custom)"
     exercises ||--o{ workout_logs : "logged as"
+    users ||--o{ body_weights : "weighs in"
 ```
 
 | Table | One row per | Used by (mockup) |
@@ -58,6 +60,7 @@ erDiagram
 | `meal_items` | food in a meal | USDA / ESTIMATED badges, grams, per-item calories |
 | `exercises` | exercise | Saved exercises list, Push / Pull / Legs filters, body diagram |
 | `workout_logs` | exercise done once | workout cards ("3 × 8 · 185 lb"), "Last: …" |
+| `body_weights` | weigh-in (one per day) | Progress screen: daily weigh-in and body weight graph |
 
 ### Fixed lists
 
@@ -85,7 +88,8 @@ Sign-in credentials, the "About you" answers, settings, and daily goals.
 | `username` | `VARCHAR(30)` | What the user signs in with. **Unique, ignoring case**. Empty only for the demo user (002) |
 | `email` | `VARCHAR(255)` | Optional since 002, **unique** |
 | `password_hash` | `VARCHAR(255)` | Required. scrypt with a random salt (`scrypt$N$r$p$salt$hash`), never the plain password |
-| `sex`, `age`, `height_cm`, `weight_kg`, `body_goal` | | The "About you" answers (002). Age 13–120, height 100–250 cm, weight 30–300 kg (to 0.01 kg since 003, so lb round-trips exactly) |
+| `sex`, `age`, `height_cm`, `weight_kg`, `body_goal` | | The "About you" answers (002). Age 13–120, height 100–250 cm, weight 30–300 kg (to 0.01 kg since 003, so lb round-trips exactly). Since 005 a weigh-in also sets `weight_kg` |
+| `starting_weight_kg` | `NUMERIC(5, 2)` | The weight from the first "About you" answers; never changes after that (005). The progress screen measures from it |
 | `profile_completed_at` | `TIMESTAMPTZ` | When "About you" was first answered. Empty = the app asks after sign-in (002) |
 | `time_zone` | `VARCHAR(64)` | Default `America/Chicago`. Decides what "today" means for this user |
 | `weight_unit` | `weight_unit` | Default `lb`. Set from the units picked in "About you" |
@@ -211,6 +215,22 @@ same `chat_message_id`.
 | `performed_at` | `TIMESTAMPTZ` | When the exercise was done. Defaults to now; the API sets it to the time of Save for now |
 | `created_at` | `TIMESTAMPTZ` | Defaults to now |
 
+### `body_weights`
+
+A daily weigh-in from the Progress screen (004). One per user per day; logging again the
+same day replaces it. The weight is kept exactly as entered, with its unit, and the API
+converts it when the user's unit differs. Since 005 a weigh-in also becomes
+`users.weight_kg`, and the daily goals are worked out again from it, as when the profile
+is saved; `users.starting_weight_kg` keeps where the user began.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `user_id` | `INT` | Foreign key to `users`; deleted with the user. Primary key with `day` |
+| `day` | `DATE` | The day in the user's time zone. Primary key with `user_id` |
+| `weight` | `NUMERIC(4, 1)` | Required. 67–660 lb or 30–300 kg, the profile's limits (005; 004 allowed 50–700 lb or 20–320 kg) |
+| `unit` | `weight_unit` | Required. The unit it was entered in |
+| `created_at`, `updated_at` | `TIMESTAMPTZ` | Default now. `updated_at` changes when the day's weigh-in is replaced |
+
 ## Design notes
 
 - **Drafts and saved entries share a table.** The AI creates rows with
@@ -227,10 +247,10 @@ same `chat_message_id`.
   from saved `workout_logs`: each set counts 1 for the exercise's `primary_muscle` and
   ½ for each of its `secondary_muscles` (e.g. 3 sets of bench = chest 3, triceps 1.5,
   front delts 1.5). Nothing extra is stored.
-- **Units.** Calories are kcal; protein, carbs, and fat are grams; workout weight is in
-  the row's `unit`.
-- **Passwords.** The API stores only a salted hash in `password_hash`. The sign-up and
-  login code that does the hashing is not written yet.
+- **Units.** Calories are kcal; protein, carbs, and fat are grams; workout and weigh-in
+  weights are in the row's `unit`, and the profile weights in kg. The API converts to the
+  user's lb/kg before showing or comparing them.
+- **Passwords.** The API stores only a salted hash in `password_hash` (`api/src/auth.ts`).
 
 ## Migrations
 
@@ -244,7 +264,9 @@ database/migrations/
 ├── 001_initial_schema.sql      all tables, types, built-in exercises, demo user
 ├── 002_user_accounts.sql       usernames, sessions, "About you" columns
 ├── 003_weight_kg_precision.sql weight_kg to 0.01 kg
-└── 004_...sql                  each later change, one file each
+├── 004_body_weights.sql        daily weigh-ins (Progress screen)
+├── 005_starting_weight.sql     starting weight; weigh-ins use the profile's limits
+└── 006_...sql                  each later change, one file each
 ```
 
 | Command | What it does |
@@ -320,8 +342,8 @@ To check that the tables exist:
 docker exec -it atlas_db psql -U postgres -d atlas -c "\dt"
 ```
 
-You should see `chat_messages`, `exercises`, `meal_items`, `meals`, `schema_migrations`, `sessions`,
-`usda_foods`, `users`, and `workout_logs`. If you changed `DB_USER` or `DB_NAME` in
+You should see `body_weights`, `chat_messages`, `exercises`, `meal_items`, `meals`,
+`schema_migrations`, `sessions`, `usda_foods`, `users`, and `workout_logs`. If you changed `DB_USER` or `DB_NAME` in
 `.env`, use those values instead of `postgres` and `atlas`.
 
 ## How the API connects
@@ -333,13 +355,15 @@ The API reads the same `.env` file and connects with the `DB_HOST`, `DB_PORT`,
 | Code | Tables |
 | --- | --- |
 | `api/src/auth.ts` | `users` (sign-up, sign-in), `sessions` (create, check, delete) |
-| `api/src/profile.ts` | `users` ("About you" answers and the goals worked out from them) |
+| `api/src/profile.ts` | `users` ("About you" answers, the goals worked out from them, and the starting weight) |
 | `api/src/user.ts` | `users` (units, time zone, goals of the signed-in user) |
 | `api/src/chat.ts` | `chat_messages` (feed and AI history) |
 | `api/src/drafts.ts` | `meals`, `meal_items`, `workout_logs`, `exercises` (stores drafts, saves them) |
 | `api/src/summary.ts` | saved `meals` + `meal_items` (Macros), saved `workout_logs` + `exercises` (Exercises) |
-| `api/src/progress.ts` | saved `meals` + `meal_items` (daily totals), saved `workout_logs` + `exercises` (top weights), `users` (goals, unit) |
+| `api/src/progress.ts` | saved `meals` + `meal_items` (daily totals), saved `workout_logs` + `exercises` (top weights, strength graph), `users` (goals, unit) |
+| `api/src/weights.ts` | `body_weights` (weigh-ins), `users` (weight, starting weight, goals) |
 | `api/src/history.ts` | saved `meals` + `meal_items`, saved `workout_logs` + `exercises` (calendar and day screen), `users` (time zone) |
+| `api/src/meals.ts` | saved `meals` + `meal_items` (meal screen; changing grams) |
 | `api/src/agent/usda.ts` | `usda_foods` (USDA cache) |
 | `api/src/agent/runTool.ts` | `exercises` (`find_exercise`), saved meals and workouts (summary and progress tools) |
 
