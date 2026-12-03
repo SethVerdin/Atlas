@@ -100,8 +100,7 @@ returned it in the same turn.
   `@google/genai` is optional if the team prefers the SDK later.
 - **CI:** the agent files are part of the API, so CI lints, type-checks, and builds them
   on every pull request (see the README's Continuous integration section).
-- **Endpoints** (the app's home screen, `app/src/app/index.tsx`, calls all but
-  `/v1/progress` through `app/src/lib/api.ts`):
+- **Endpoints** (the app calls all but `/v1/progress` through `app/src/lib/api.ts`):
   - `GET /v1/messages`: the stored feed (last 100), each model message with its draft.
   - `POST /v1/chat` `{ message, timeZone }` → `{ messages: [user, model] }`. History
     is loaded from `chat_messages`, so the app no longer sends it. Errors return
@@ -110,8 +109,9 @@ returned it in the same turn.
     sets, reps, weight }] }` → `{ draft }` (404 if a newer draft replaced it).
   - `GET /v1/today` and `GET /v1/exercises` (`api/src/summary.ts`) feed the Macros and
     Exercises buttons. Both take `?timeZone=`.
-  - `GET /v1/progress?days=7|30&timeZone=` (`api/src/progress.ts`): data for progress
-    charts, not used by the app yet. Covers the last 7 or 30 calendar days in the user's
+  - `GET /v1/progress?days=7|30&timeZone=` (`api/src/progress.ts`): daily nutrition and
+    top weights, not used by the app (its Progress screen uses the routes further down).
+    Covers the last 7 or 30 calendar days in the user's
     time zone, today included (any other `days` → 400). Returns `{ days, from, to,
     timeZone, goals, nutrition, unit, exercises }`:
     - `nutrition`: one entry per day, oldest first, even days with nothing saved:
@@ -128,6 +128,26 @@ returned it in the same turn.
     the day screen: `{ date, totals, meals, workouts }`. Each meal has its items and
     totals, and each workout its entries, in the same shape as the chat drafts. An
     invalid month or date → 400. A day with nothing saved returns empty lists.
+  - `GET /v1/meals/:id?timeZone=` (`api/src/meals.ts`) feeds the meal screen (tap a meal
+    under Macros): `{ id, mealType, date, time, items, totals }`, items in the chat
+    drafts' shape. `POST /v1/meals/:id?timeZone=` with `{ items: [{ itemId, grams }] }`
+    changes grams (same limits as editing a draft) and returns the updated meal. Only the
+    user's saved meals: anything else → 404, and a food from another meal → 400 with
+    nothing changed. Totals are generated columns, so Macros, the day screen, and the
+    meal's chat card all show the new numbers.
+  - The Progress screen uses three routes, all taking `range` = `30`, `90` (default),
+    `365`, or `all`, and `timeZone`. `GET /v1/weights` (`api/src/weights.ts`) returns
+    `{ range, from, to, unit, today, start, entries: [{ date, weight }] }`, weights in the
+    user's unit, `today` = today's weigh-in or null, and `start` = `{ date, weight }` from
+    the first "About you" (null before it). `POST /v1/weights` with `{ weight }` logs
+    today's weight in the user's unit (67–660 lb or 30–300 kg, the profile's limits),
+    replacing an earlier one today. It also becomes the profile weight and the goals are
+    recalculated, as when the profile is saved; the starting weight never changes. It
+    returns `{ date, weight, unit, me }`, `me` in `GET /v1/me`'s shape.
+    `GET /v1/progress/exercises/:id` (`api/src/progress.ts`) returns
+    `{ exercise, range, from, to, unit, sessions: [{ date, topWeight, reps }] }`: per day
+    trained, the heaviest saved set in the user's unit and the most reps at it
+    (`topWeight: null` = bodyweight only). Another user's custom exercise → 404.
   - **Tools are sent.** The temporary `NO_TOOLS_NOTE` from the first version is gone.
   - **Output cap.** `maxOutputTokens` (in `context.ts`) is 4096 because it counts
     Gemini's internal thinking tokens as well as the reply. At 800, thinking (often
@@ -146,7 +166,8 @@ returned it in the same turn.
 - **Not built yet:** in-app
   speech-to-text on iOS/Android (Expo Go has no speech module; the composer takes typed
   text, and the keyboard's dictation works. On web it listens via the Web Speech API),
-  and progress charts in the app (their data endpoint, `GET /v1/progress`, exists).
+  and nutrition charts (daily calories vs. goals; their data endpoint, `GET /v1/progress`,
+  exists). The Progress screen has body weight and strength graphs.
 - **Database fit:** drafts are item-based, matching the `meals` + `meal_items` tables
   (each food keeps its grams, source, and per-100 g values). A `usda` item needs an
   `fdc_id` and an `estimated` item needs an `estimate_basis`. A workout draft with

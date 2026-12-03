@@ -1,6 +1,16 @@
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type ViewStyle,
+} from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -29,6 +39,11 @@ import { useAuth } from '@/lib/auth';
 const SHEET_TOP_OFFSET = 48;
 const MAX_WIDTH = 520;
 
+/** A CSS gradient as a background. React Native Web doesn't know `experimental_backgroundImage`
+ * (it would pass it through as an invalid CSS property), so web gets the standard name. */
+const gradient = (value: string): ViewStyle =>
+  Platform.OS === 'web' ? ({ backgroundImage: value } as ViewStyle) : { experimental_backgroundImage: value };
+
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.');
 
 export default function HomeScreen() {
@@ -49,18 +64,28 @@ export default function HomeScreen() {
   const [exercises, setExercises] = useState<SavedExercise[] | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
 
-  useEffect(() => {
-    getMessages()
-      .then(setMessages)
-      .catch((e) => setChatError(errorText(e)));
-  }, []);
-
   // Sheets show the last data right away and refresh every time they open.
   const refreshSheet = useCallback((next: Panel) => {
     setSheetError(null);
     if (next === 'macros') getToday().then(setToday).catch((e) => setSheetError(errorText(e)));
     if (next === 'exercises') getExercises().then(setExercises).catch((e) => setSheetError(errorText(e)));
   }, []);
+
+  // Loads the feed on arrival, and reloads it (with the open sheet) on coming back from
+  // another screen: a meal edited on its screen changes its chat card and today's totals.
+  const panelRef = useRef(panel);
+  useEffect(() => {
+    panelRef.current = panel;
+  }, [panel]);
+  useFocusEffect(
+    useCallback(() => {
+      getMessages()
+        .then(setMessages)
+        .catch((e) => setChatError(errorText(e)));
+      const open = panelRef.current;
+      if (open === 'macros' || open === 'exercises') refreshSheet(open);
+    }, [refreshSheet]),
+  );
 
   const toggle = (next: Panel) => {
     if (panel === next) return setPanel(null);
@@ -120,27 +145,37 @@ export default function HomeScreen() {
           <View
             onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
             style={[styles.header, { paddingTop: insets.top + 16 }]}>
-            <View style={styles.titleBlock}>
-              <Text style={styles.date}>{date}</Text>
+            {/* The date opens the calendar (and closes it again). */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Calendar"
+              accessibilityHint="See what you logged on past days"
+              accessibilityState={{ expanded: panel === 'calendar' }}
+              onPress={toggleCalendar}
+              hitSlop={8}
+              style={({ pressed }) => [styles.titleBlock, pressed && styles.pressed]}>
+              <View style={styles.dateRow}>
+                <Text style={[styles.date, panel === 'calendar' && styles.dateOpen]}>{date}</Text>
+                <AtlasIcon
+                  name={panel === 'calendar' ? 'chevronUp' : 'chevronDown'}
+                  size={14}
+                  color={panel === 'calendar' ? C.accent : C.textSecondary}
+                />
+              </View>
               <Text accessibilityRole="header" style={styles.title}>
                 Today
               </Text>
-            </View>
+            </Pressable>
             <View style={styles.headerRight}>
               <Text style={styles.brand}>ATLAS</Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Calendar"
-                accessibilityHint="See what you logged on past days"
-                accessibilityState={{ expanded: panel === 'calendar' }}
-                onPress={toggleCalendar}
+                accessibilityLabel="Progress"
+                accessibilityHint="Body weight and strength over time"
+                onPress={() => router.push('/progress')}
                 hitSlop={8}
-                style={({ pressed }) => [
-                  styles.headerButton,
-                  panel === 'calendar' && styles.headerButtonActive,
-                  pressed && styles.pressed,
-                ]}>
-                <AtlasIcon name="calendar" size={16} color={panel === 'calendar' ? C.onAccent : C.textSecondary} />
+                style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}>
+                <AtlasIcon name="progress" size={16} color={C.textSecondary} />
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -161,9 +196,20 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          <ChatFeed messages={messages} sending={sending} error={chatError} onSave={save} />
+          <ChatFeed
+            messages={messages}
+            sending={sending}
+            error={chatError}
+            onSave={save}
+            onSuggest={(text) => compose(text)}
+          />
+          {/* Messages fade out under the header instead of being cut off. */}
+          <View pointerEvents="none" style={[styles.fade, { top: headerHeight }]} />
+          {/* A faint lime glow fading down from the top edge. Drawn over the header, fade, and messages alike so
+              there's no seam where the fade starts; it's too faint to hide anything. */}
+          <View pointerEvents="none" style={styles.glow} />
 
-          {/* Starts below the header, so the calendar button stays tappable to close it. The
+          {/* Starts below the header, so the date stays tappable to close it. The
               calendar stays open behind a day's screen, so going back returns to it. */}
           {panel === 'calendar' && (
             <View style={[StyleSheet.absoluteFill, { top: headerHeight }]}>
@@ -188,6 +234,7 @@ export default function HomeScreen() {
                   top={insets.top + SHEET_TOP_OFFSET}
                   onClose={close}
                   onLogMeal={() => compose()}
+                  onOpenMeal={(id) => router.navigate({ pathname: '/meal/[id]', params: { id: String(id) } })}
                 />
               )}
               {panel === 'exercises' && (
@@ -222,6 +269,21 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: C.bg },
   column: { flex: 1, width: '100%', maxWidth: MAX_WIDTH, alignSelf: 'center', overflow: 'hidden' },
   main: { flex: 1 },
+  glow: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 280,
+    ...gradient('linear-gradient(to bottom, rgba(198, 242, 78, 0.08), transparent)'),
+  },
+  fade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 24,
+    ...gradient(`linear-gradient(to bottom, ${C.bg}, transparent)`),
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -230,10 +292,12 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   titleBlock: { gap: 2, flexShrink: 1 },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   date: { fontSize: 13, color: C.textSecondary },
+  dateOpen: { color: C.accent },
   title: { fontSize: 30, fontWeight: '700', letterSpacing: -0.5, color: C.text },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  // Round header buttons (calendar, your info, sign out).
+  // Round header buttons (progress, your info, sign out).
   headerButton: {
     width: 32,
     height: 32,
@@ -244,7 +308,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: C.border,
   },
-  headerButtonActive: { backgroundColor: C.accent, borderColor: C.accent },
   pressed: { opacity: 0.8 },
   brand: { fontSize: 15, fontWeight: '700', letterSpacing: 3, color: C.accent },
   scrim: { flex: 1, backgroundColor: C.scrim },

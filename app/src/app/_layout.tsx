@@ -55,6 +55,8 @@ function Screens() {
         <Stack.Screen name="index" />
         <Stack.Screen name="profile" />
         <Stack.Screen name="day/[date]" />
+        <Stack.Screen name="meal/[id]" />
+        <Stack.Screen name="progress" />
       </Stack.Protected>
       <Stack.Protected guard={needsProfile}>
         <Stack.Screen name="about-you" />

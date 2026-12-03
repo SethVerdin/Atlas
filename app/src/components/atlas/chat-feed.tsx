@@ -12,7 +12,12 @@ type Props = {
   sending: string | null;
   error: string | null;
   onSave: (messageId: number, edits: DraftEdits) => Promise<void>;
+  /** Puts an example into the chat box (from the empty feed's suggestions). */
+  onSuggest: (text: string) => void;
 };
+
+/** Examples on the empty feed. Tapping one fills the chat box without sending it. */
+const SUGGESTIONS = ['2 eggs and toast for breakfast', 'Bench press 3x8 at 185', 'Chicken burrito bowl for lunch'];
 
 /** Show a time label above a message when it starts a new burst of chat. */
 const TIME_GAP_MS = 10 * 60 * 1000;
@@ -24,7 +29,7 @@ function timeLabel(iso: string) {
   return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
 }
 
-export function ChatFeed({ messages, sending, error, onSave }: Props) {
+export function ChatFeed({ messages, sending, error, onSave, onSuggest }: Props) {
   const scrollRef = useRef<ScrollView>(null);
   return (
     <ScrollView
@@ -34,11 +39,7 @@ export function ChatFeed({ messages, sending, error, onSave }: Props) {
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}>
-      {messages.length === 0 && !sending && (
-        <Text style={styles.empty}>
-          Tell Atlas what you ate or lifted, like “bench press 3x8 at 185”.
-        </Text>
-      )}
+      {messages.length === 0 && !sending && <Welcome onSuggest={onSuggest} />}
 
       {messages.map((m, i) => {
         const prev = messages[i - 1];
@@ -51,6 +52,7 @@ export function ChatFeed({ messages, sending, error, onSave }: Props) {
               <UserBubble text={m.text} />
             ) : (
               <View style={styles.agent}>
+                <AtlasLabel />
                 <Text style={styles.agentText}>{m.text}</Text>
                 {m.draft?.type === 'workout' && (
                   <WorkoutCard draft={m.draft} onSave={(edits) => onSave(m.id, edits)} />
@@ -81,6 +83,34 @@ export function ChatFeed({ messages, sending, error, onSave }: Props) {
       )}
     </ScrollView>
   );
+}
+
+function Welcome({ onSuggest }: { onSuggest: (text: string) => void }) {
+  return (
+    <View style={styles.welcome}>
+      <Text accessibilityRole="header" style={styles.welcomeTitle}>
+        What did you eat or lift?
+      </Text>
+      <Text style={styles.welcomeBody}>Type it or say it the way you would to a friend, and Atlas logs it.</Text>
+      <View style={styles.suggestions}>
+        {SUGGESTIONS.map((s) => (
+          <Pressable
+            key={s}
+            accessibilityRole="button"
+            accessibilityHint="Puts this example in the chat box"
+            onPress={() => onSuggest(s)}
+            style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}>
+            <Text style={styles.suggestionText}>{s}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Marks Atlas's replies, since they aren't in bubbles. */
+function AtlasLabel() {
+  return <Text style={styles.atlasName}>Atlas</Text>;
 }
 
 function UserBubble({ text }: { text: string }) {
@@ -197,14 +227,44 @@ function scale(per100g: Macros, grams: number): Macros {
 }
 
 function MealDraftCard({ draft, onSave }: { draft: MealDraft; onSave: (edits: DraftEdits) => Promise<void> }) {
+  const saved = draft.status === 'saved';
+  return (
+    <MealCard
+      title={capitalize(draft.mealType)}
+      status={draft.status}
+      items={draft.items}
+      totals={draft.totals}
+      onSave={saved ? undefined : onSave}
+    />
+  );
+}
+
+/**
+ * A meal's foods and totals. A draft has Edit and Save. A saved meal has an Edit button
+ * only when `onSave` is given (the meal screen); its Save closes editing once it succeeds,
+ * and a failed save should throw so the edits stay on screen.
+ */
+export function MealCard({
+  title,
+  status,
+  items,
+  totals: savedTotals,
+  onSave,
+}: {
+  title: string;
+  status: 'draft' | 'saved';
+  items: MealItem[];
+  totals: Macros;
+  onSave?: (edits: DraftEdits) => Promise<void>;
+}) {
   const [edit, setEditing] = useState(false);
   const [grams, setGrams] = useState<string[]>([]);
-  const saved = draft.status === 'saved';
-  const editing = edit && !saved;
+  const saved = status === 'saved';
+  const editing = edit && !!onSave;
 
   // While editing, preview totals from the per-100 g values; the API recomputes on save.
-  const gramsAt = (i: number) => (editing ? Number(grams[i]) || 0 : draft.items[i].grams);
-  const itemTotals = draft.items.map((item, i) => (editing ? scale(item.per100g, gramsAt(i)) : item.totals));
+  const gramsAt = (i: number) => (editing ? Number(grams[i]) || 0 : items[i].grams);
+  const itemTotals = items.map((item, i) => (editing ? scale(item.per100g, gramsAt(i)) : item.totals));
   const totals = editing
     ? itemTotals.reduce(
         (t, x) => ({
@@ -215,19 +275,19 @@ function MealDraftCard({ draft, onSave }: { draft: MealDraft; onSave: (edits: Dr
         }),
         { kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0 },
       )
-    : draft.totals;
+    : savedTotals;
 
   const edits = (): DraftEdits | null => {
     if (!editing) return {};
-    const items = draft.items.map((item, i) => ({ itemId: item.itemId, grams: Number(grams[i]) }));
-    return items.every((x) => x.grams > 0 && x.grams <= 3000) ? { items } : null;
+    const changed = items.map((item, i) => ({ itemId: item.itemId, grams: Number(grams[i]) }));
+    return changed.every((x) => x.grams > 0 && x.grams <= 3000) ? { items: changed } : null;
   };
 
   return (
     <View style={[styles.card, styles.draftCard]}>
-      <CardHeader title={capitalize(draft.mealType)} saved={saved} />
+      <CardHeader title={title} saved={saved} />
 
-      {draft.items.map((item, i) => (
+      {items.map((item, i) => (
         <FoodRow
           key={item.itemId}
           item={item}
@@ -246,16 +306,17 @@ function MealDraftCard({ draft, onSave }: { draft: MealDraft; onSave: (edits: Dr
 
       <MealTotals totals={totals} />
 
-      {!saved && (
+      {onSave && (
         <DraftActions
           editing={editing}
           onEdit={() => {
-            setGrams(draft.items.map((x) => String(x.grams)));
+            setGrams(items.map((x) => String(x.grams)));
             setEditing(true);
           }}
           onDone={() => setEditing(false)}
           getEdits={edits}
           onSave={onSave}
+          savedMeal={saved}
         />
       )}
     </View>
@@ -329,17 +390,20 @@ function NumberField({
   onChange: (v: string) => void;
   placeholder?: string;
 }) {
+  const [focused, setFocused] = useState(false);
   return (
     <View style={styles.field}>
       <TextInput
         accessibilityLabel={label}
         value={value}
         onChangeText={(v) => onChange(v.replace(/[^0-9.]/g, ''))}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         keyboardType="decimal-pad"
         placeholder={placeholder}
         placeholderTextColor={C.textSecondary}
         selectTextOnFocus
-        style={styles.input}
+        style={[styles.input, focused && styles.inputFocused]}
       />
       <Text style={styles.secondary}>{label}</Text>
     </View>
@@ -352,12 +416,15 @@ function DraftActions({
   onDone,
   getEdits,
   onSave,
+  savedMeal = false,
 }: {
   editing: boolean;
   onEdit: () => void;
   onDone: () => void;
   getEdits: () => DraftEdits | null;
   onSave: (edits: DraftEdits) => Promise<void>;
+  /** Editing an already saved meal: only Edit until editing starts, and a save ends editing. */
+  savedMeal?: boolean;
 }) {
   const [saving, setSaving] = useState(false);
   const [invalid, setInvalid] = useState(false);
@@ -372,14 +439,34 @@ function DraftActions({
     setSaving(true);
     try {
       await onSave(edits);
+      if (savedMeal) onDone();
+    } catch {
+      // The caller shows the error; the edits stay so they can be saved again.
     } finally {
       setSaving(false);
     }
   };
 
+  if (savedMeal && !editing) {
+    return (
+      <View style={styles.actions}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onEdit}
+          style={({ pressed }) => [styles.button, styles.buttonSecondary, pressed && styles.busy]}>
+          <Text style={styles.buttonSecondaryText}>Edit</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.gap8}>
-      {invalid && <Text style={styles.errorText}>Check the numbers: sets 1–30, reps 1–100, grams up to 3,000.</Text>}
+      {invalid && (
+        <Text style={styles.errorText}>
+          {savedMeal ? 'Check the numbers: grams up to 3,000.' : 'Check the numbers: sets 1–30, reps 1–100, grams up to 3,000.'}
+        </Text>
+      )}
       <View style={styles.actions}>
         <Pressable
           accessibilityRole="button"
@@ -423,7 +510,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 16,
   },
-  empty: { alignSelf: 'center', textAlign: 'center', maxWidth: 280, fontSize: 15, lineHeight: 21, color: C.textSecondary },
+  welcome: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 10, paddingVertical: 24 },
+  welcomeTitle: { fontSize: 22, fontWeight: '700', letterSpacing: -0.3, color: C.text, textAlign: 'center' },
+  welcomeBody: { maxWidth: 280, fontSize: 15, lineHeight: 21, color: C.textSecondary, textAlign: 'center' },
+  suggestions: { alignItems: 'center', gap: 8, marginTop: 10 },
+  suggestion: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.surface,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+  },
+  suggestionText: { fontSize: 14, color: C.textBody },
+  pressed: { opacity: 0.8 },
+  atlasName: { fontSize: 12, fontWeight: '600', letterSpacing: 0.3, color: C.accent },
   time: { alignSelf: 'center', fontSize: 12, color: C.textSecondary },
   userBubble: {
     alignSelf: 'flex-end',
@@ -489,7 +590,12 @@ const styles = StyleSheet.create({
     color: C.text,
     fontSize: 14,
     textAlign: 'center',
+    // No browser focus ring on web: the lime border shows focus instead. Chrome ignores
+    // outlineWidth: 0 alone (its default ring has style auto), so set the style too.
+    outlineStyle: 'solid',
+    outlineWidth: 0,
   },
+  inputFocused: { borderColor: C.accent },
   actions: { flexDirection: 'row', gap: 8 },
   button: {
     flex: 1,

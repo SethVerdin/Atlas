@@ -71,8 +71,11 @@ Atlas/
 │   │   ├── chat.ts             Chat feed: GET /v1/messages, POST /v1/chat, POST /v1/drafts/:id/save
 │   │   ├── drafts.ts           Stores drafts as status 'draft' rows; Save applies edits and marks them saved
 │   │   ├── summary.ts          GET /v1/today (Macros button), GET /v1/exercises (Exercises button)
-│   │   ├── progress.ts         GET /v1/progress: daily totals vs. goals, top weight per exercise
+│   │   ├── progress.ts         GET /v1/progress: daily totals vs. goals, top weight per exercise;
+│   │   │                       GET /v1/progress/exercises/:id (strength graph)
+│   │   ├── weights.ts          GET / POST /v1/weights: daily weigh-ins (body weight graph)
 │   │   ├── history.ts          GET /v1/history/months/:month (calendar dots), /v1/history/days/:date (one day's log)
+│   │   ├── meals.ts            GET / POST /v1/meals/:id: one saved meal, and changing its grams
 │   │   ├── auth.ts             Sign-up, sign-in, sign-out; checks the session token on every /v1 route
 │   │   ├── profile.ts          GET /v1/me, POST /v1/profile (first sign-in questions)
 │   │   ├── macros.ts           Daily calorie and macro goals from the profile
@@ -104,9 +107,12 @@ Atlas/
 │   │   │   ├── about-you.tsx     First sign-in questions, then the daily targets they give
 │   │   │   ├── profile.tsx       "Your info" (person icon on Home): change those answers
 │   │   │   ├── day/[date].tsx    One day's saved meals and workouts (opened from the calendar)
+│   │   │   ├── meal/[id].tsx     One saved meal, with Edit (opened from a meal under Macros)
+│   │   │   ├── progress.tsx      Body weight and strength graphs, daily weigh-in (chart icon on Home)
 │   │   │   └── index.tsx         Home screen: chat feed, "Chat with Atlas" composer, Macros / Exercises
 │   │   ├── components/atlas/   Home screen parts (chat feed, composer, sheets, calendar), sign-in form
-│   │   │                       parts, day-screen.tsx, and profile-screen.tsx (shared by about-you and profile)
+│   │   │                       parts, the screens behind the routes (day-, meal-, progress-, and
+│   │   │                       profile-screen.tsx), and line-chart.tsx (graphs, drawn with react-native-svg)
 │   │   ├── components/         Other reusable UI (themed text/views, etc.)
 │   │   ├── lib/api.ts          Finds the API's address; typed calls for the endpoints the app uses
 │   │   ├── lib/dates.ts        Calendar dates (YYYY-MM-DD) in the device's time zone
@@ -126,11 +132,13 @@ Atlas/
 │
 ├── database/
 │   └── migrations/             Numbered schema changes, applied in order (docs/database.md)
-│       └── 001_initial_schema.sql  Tables: users, chat_messages, usda_foods, meals,
-│                                   meal_items, exercises, workout_logs; seeds exercises
-│                                   and a demo user
+│       ├── 001_initial_schema.sql  Tables: users, chat_messages, usda_foods, meals,
+│       │                           meal_items, exercises, workout_logs; seeds exercises
+│       │                           and a demo user
 │       ├── 002_user_accounts.sql   Usernames, sessions, and the "About you" profile
-│       └── 003_weight_kg_precision.sql  Weight to 0.01 kg so lb values round-trip
+│       ├── 003_weight_kg_precision.sql  Weight to 0.01 kg so lb values round-trip
+│       ├── 004_body_weights.sql    Daily weigh-ins for the Progress screen
+│       └── 005_starting_weight.sql Starting weight; weigh-ins use the profile's limits
 ├── docs/
 │   ├── ai-agent.md             How the AI agent, its endpoints, and its context work
 │   ├── database.md             Every table and column, and how migrations work
@@ -215,14 +223,16 @@ Press `Ctrl+C` to stop both.
 
 **Sign in first.** On the first launch the app opens on the sign-in screen. Choose
 **Create account** and pick a username (3–30 letters, numbers, dots, or underscores; not
-case-sensitive) and a password (at least 8 characters). The app remembers you until you
-sign out (the icon next to ATLAS on Home) or 30 days pass.
+case-sensitive) and a password (at least 8 characters). The eye button in a password box
+shows or hides what you typed. The app remembers you until you sign out (the exit icon at
+the top right of Home) or 30 days pass.
 
 **About you** (first sign-in only): gender, age, height, weight (lb/ft or kg/cm), and a
 goal: lose weight, maintain, or gain weight. The API works out your daily calories,
 protein, carbs, and fat from these (formula in [`api/src/macros.ts`](api/src/macros.ts))
 and shows them before opening Home. To change them later, tap the person icon next to
-ATLAS on Home (**Your info**); saving recalculates the targets.
+ATLAS on Home (**Your info**); saving recalculates the targets. A weigh-in on the
+Progress screen also updates your weight here (and the targets with it).
 
 **Your data is yours only.** Every request carries a session token, and the API takes the
 user ID from that token, never from the app. Every query filters by it, so one account
@@ -231,8 +241,9 @@ can't see or change another account's chats, meals, or workouts.
 Then **Home**. Everything on it comes from the API and database.
 
 - **Chat with Atlas** (the box at the bottom): type what you ate or lifted, or ask a
-  question, and tap the send arrow. Atlas replies in the feed above, with a meal or
-  workout card when it logged something.
+  question, and tap the send arrow. Atlas replies in the feed above (marked "Atlas"),
+  with a meal or workout card when it logged something. An empty chat shows a few
+  examples; tapping one puts it in the box to edit or send.
 - **Small mic** in the box: in a web browser it listens and types your words in. Expo Go
   on a phone has no speech-to-text, so there it reminds you to use the keyboard's own
   dictation key.
@@ -242,12 +253,19 @@ Then **Home**. Everything on it comes from the API and database.
   replaces the draft.
 - **USDA / Estimated tags:** tap the tag on any food to see what both tags mean.
 - **Macros** (bottom left): today's calories and protein / carbs / fat against your
-  goals, from saved meals only, plus today's meals.
+  goals, from saved meals only, plus today's meals. Tap a meal to see what you ate, and
+  tap Edit there to change the grams.
 - **Exercises** (bottom right): each saved exercise with its last session, filtered by
   Push / Pull / Legs. Tap one to start a message with its name.
-- **Calendar** (calendar icon next to ATLAS): drops down a month, with a green dot on days
+- **Calendar** (tap the date above "Today"): drops down a month, with a green dot on days
   with saved meals and a blue dot on days with saved workouts. Tap today or any earlier day
   to open a screen with everything saved that day. Back returns to the calendar.
+- **Progress** (chart icon next to ATLAS): a body weight graph with today's weigh-in
+  (type your weight and tap Log weight; Change replaces it). A weigh-in also updates your
+  profile weight and daily goals, while a dashed Start line and "since you started" keep
+  the weight you began at. Below that, a strength graph of the heaviest set each day for
+  the exercise you pick (reps for bodyweight exercises like pull-ups). 1M / 3M / 1Y / All
+  sets how far back both graphs go.
 
 ## Configuration (`.env`)
 

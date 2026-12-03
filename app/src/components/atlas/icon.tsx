@@ -10,8 +10,12 @@ export type AtlasIconName =
   | 'check'
   | 'chevron'
   | 'chevronLeft'
-  | 'calendar'
+  | 'chevronDown'
+  | 'chevronUp'
   | 'info'
+  | 'eye'
+  | 'eyeOff'
+  | 'progress'
   | 'signOut'
   | 'profile';
 
@@ -23,8 +27,12 @@ const featherNames = {
   check: 'check',
   chevron: 'chevron-right',
   chevronLeft: 'chevron-left',
-  calendar: 'calendar',
+  chevronDown: 'chevron-down',
+  chevronUp: 'chevron-up',
   info: 'info',
+  eye: 'eye',
+  eyeOff: 'eye-off',
+  progress: 'trending-up',
   signOut: 'log-out',
   profile: 'user',
 } as const;

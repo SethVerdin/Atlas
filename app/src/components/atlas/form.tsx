@@ -11,6 +11,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import { AtlasIcon } from '@/components/atlas/icon';
 import { AtlasColors as C } from '@/constants/theme';
 
 /** Form parts for the sign-in and first sign-in screens, in the composer's style. */
@@ -18,8 +19,11 @@ import { AtlasColors as C } from '@/constants/theme';
 /** `style` sizes the whole field (label and box), e.g. flex: 1 in a row. */
 type FieldProps = Omit<TextInputProps, 'style'> & { label: string; suffix?: string; style?: StyleProp<ViewStyle> };
 
+/** A password field (`secureTextEntry`) gets an eye button that shows or hides what was typed. */
 export const Field = forwardRef<TextInput, FieldProps>(function Field({ label, suffix, style, ...input }, ref) {
   const [focused, setFocused] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const isPassword = !!input.secureTextEntry;
   return (
     <View style={[styles.gap6, style]}>
       <Text style={styles.label}>{label}</Text>
@@ -37,9 +41,20 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field({ label, s
             setFocused(false);
             input.onBlur?.(e);
           }}
+          secureTextEntry={isPassword && !revealed}
           style={styles.input}
         />
         {suffix && <Text style={styles.suffix}>{suffix}</Text>}
+        {isPassword && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
+            onPress={() => setRevealed((r) => !r)}
+            hitSlop={8}
+            style={({ pressed }) => [styles.reveal, pressed && styles.pressed]}>
+            <AtlasIcon name={revealed ? 'eyeOff' : 'eye'} size={18} color={C.textSecondary} />
+          </Pressable>
+        )}
       </View>
     </View>
   );
@@ -142,9 +157,11 @@ const styles = StyleSheet.create({
     minHeight: 50,
   },
   boxFocused: { borderColor: C.accent },
-  // No browser focus ring on web: the box's lime border shows focus instead.
-  input: { flex: 1, fontSize: 16, color: C.text, paddingVertical: 12, outlineWidth: 0 },
+  // No browser focus ring on web: the box's lime border shows focus instead. Chrome ignores
+  // outlineWidth: 0 alone (its default ring has style auto), so set the style too.
+  input: { flex: 1, fontSize: 16, color: C.text, paddingVertical: 12, outlineStyle: 'solid', outlineWidth: 0 },
   suffix: { fontSize: 15, color: C.textSecondary, marginLeft: 8 },
+  reveal: { width: 36, height: 36, marginRight: -8, alignItems: 'center', justifyContent: 'center' },
   pill: {
     flex: 1,
     minHeight: 44,

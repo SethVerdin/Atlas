@@ -1,6 +1,8 @@
 // Data for progress charts. Only status = 'saved' rows count.
 //
 //   GET /v1/progress?days=7&timeZone=America/Chicago     (days: 7 or 30, default 7)
+//   GET /v1/progress/exercises/:id?range=90&timeZone=... one exercise's top set per day
+//                                                        (the progress screen's strength graph)
 //
 // Covers the last `days` calendar days in the user's time zone, today included:
 // - nutrition: every day's calorie and macro totals (zeros when nothing was saved),
@@ -30,6 +32,28 @@ const BOUNDS = `bounds as (
          ((now() at time zone $2)::date - ($3::int - 1))::timestamp at time zone $2 as starts,
          ((now() at time zone $2)::date + 1)::timestamp at time zone $2 as ends
 )`;
+
+/** How far back the progress screen's graphs go: the last 30, 90, or 365 days, or everything. */
+export const Range = z.enum(["30", "90", "365", "all"]).default("90");
+export type Range = z.infer<typeof Range>;
+
+/**
+ * The first local day a range covers (YYYY-MM-DD), or null for "all". `today` is the
+ * user's local date, so a 30-day range is today and the 29 days before it.
+ */
+export function rangeStart(range: Range, today: string): string | null {
+  if (range === "all") return null;
+  const [y, m, d] = today.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d - (Number(range) - 1))).toISOString().slice(0, 10);
+}
+
+/** The user's local date (YYYY-MM-DD). */
+export async function localToday(timeZone: string): Promise<string> {
+  const { rows } = await db.query<{ today: string }>("select (now() at time zone $1)::date::text as today", [timeZone]);
+  return rows[0].today;
+}
+
+const ExerciseParams = z.object({ id: z.coerce.number().int().positive().max(2147483647) });
 
 interface Session {
   date: string; // YYYY-MM-DD, local
@@ -114,6 +138,54 @@ export async function registerProgressRoutes(app: FastifyInstance) {
       })),
       unit: user.units,
       exercises: byRecent,
+    };
+  });
+
+  // One exercise over a range: for each day it was trained, the heaviest set (in the
+  // user's unit) and the most reps at that weight. Bodyweight-only days have no weight.
+  app.get("/v1/progress/exercises/:id", async (req, reply) => {
+    const params = ExerciseParams.safeParse(req.params);
+    const query = z.object({ range: Range, timeZone: z.string().optional() }).safeParse(req.query);
+    if (!params.success || !query.success) return reply.code(400).send({ error: "range must be 30, 90, 365, or all" });
+
+    const userId = currentUserId(req);
+    const user = await loadUser(userId);
+    const timeZone = isValidTimeZone(query.data.timeZone) ? query.data.timeZone : user.timeZone;
+
+    // Built-in exercises, or ones this user created.
+    const exercise = await db.query(
+      `select exercise_id, name, category from exercises where exercise_id = $1 and (user_id is null or user_id = $2)`,
+      [params.data.id, userId],
+    );
+    if (!exercise.rows.length) return reply.code(404).send({ error: "That exercise wasn't found." });
+
+    const today = await localToday(timeZone);
+    const from = rangeStart(query.data.range, today);
+    const { rows } = await db.query(
+      `with logs as (
+         select (w.performed_at at time zone $3)::date as day, w.reps,
+                case when w.weight is null or w.unit::text = $4 then w.weight
+                     when w.unit = 'kg' then w.weight * $5
+                     else w.weight / $5 end as weight
+         from workout_logs w
+         where w.user_id = $1 and w.exercise_id = $2 and w.status = 'saved'
+           and ($6::date is null or w.performed_at >= $6::date::timestamp at time zone $3)
+       )
+       select distinct on (day) day::text as date, weight, reps
+       from logs order by day, weight desc nulls last, reps desc`,
+      [userId, params.data.id, timeZone, user.units, LB_PER_KG, from],
+    );
+
+    const e = exercise.rows[0];
+    return {
+      exercise: { exerciseId: e.exercise_id, name: e.name, category: e.category },
+      range: query.data.range,
+      from,
+      to: today,
+      unit: user.units,
+      sessions: rows.map(
+        (r): Session => ({ date: r.date, topWeight: r.weight === null ? null : round1(Number(r.weight)), reps: r.reps }),
+      ),
     };
   });
 }
