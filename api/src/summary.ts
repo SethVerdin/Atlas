@@ -1,5 +1,8 @@
-// Read-only data for the home screen's side buttons: today's macros (left) and
-// saved exercises (right). Only status = 'saved' rows count.
+// Read-only summaries. Only status = 'saved' rows count.
+// - /v1/today: today's macros (the Macros button on Home).
+// - /v1/exercises: every exercise the user has saved, with its last session (the
+//   exercise picker on the Progress screen). The Exercises button on Home shows only
+//   today's workouts, from GET /v1/history/days/<today> (src/history.ts).
 //
 //   GET /v1/today?timeZone=America/Chicago
 //   GET /v1/exercises?timeZone=America/Chicago

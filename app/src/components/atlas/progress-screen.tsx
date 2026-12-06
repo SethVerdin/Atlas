@@ -246,8 +246,14 @@ function WeighIn({ log, onLogged }: { log: WeightLog; onLogged: () => void }) {
 function Strength({ range }: { range: ProgressRange }) {
   const [exercises, setExercises] = useState<SavedExercise[] | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
-  const [log, setLog] = useState<StrengthLog | null>(null);
+  // Every exercise and range loaded on this visit, so switching back is instant.
+  const [loaded, setLoaded] = useState<Record<string, StrengthLog>>({});
+  // The last one that arrived, kept on screen while the next loads (no blank flash).
+  const [last, setLast] = useState<StrengthLog | null>(null);
+  // Set once a load has taken a moment, to fade the old graph; quick loads don't flicker.
+  const [slowKey, setSlowKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const key = picked === null ? null : `${picked}:${range}`;
 
   useEffect(() => {
     getExercises()
@@ -259,22 +265,27 @@ function Strength({ range }: { range: ProgressRange }) {
   }, []);
 
   useEffect(() => {
-    if (picked === null) return;
-    let current = true; // ignores an older pick's answer arriving late
+    if (picked === null || key === null) return;
+    let current = true; // an older pick's answer is still cached, but not put on screen
+    const slow = setTimeout(() => setSlowKey(key), 250);
     getStrength(picked, range)
       .then((l) => {
+        setLoaded((all) => ({ ...all, [key]: l }));
         if (!current) return;
-        setLog(l);
+        setLast(l);
         setError(null);
       })
-      .catch((e) => current && setError(errorText(e)));
+      .catch((e) => current && setError(errorText(e)))
+      .finally(() => clearTimeout(slow));
     return () => {
       current = false;
+      clearTimeout(slow);
     };
-  }, [picked, range]);
+  }, [picked, range, key]);
 
-  // Shown only once it matches the pick, so one exercise's graph never sits under another's name.
-  const shown = log && log.exercise.exerciseId === picked ? log : null;
+  const ready = key !== null ? loaded[key] : undefined;
+  const shown = ready ?? last;
+  const loading = !ready;
   const sessions = shown?.sessions ?? [];
   const weighted = sessions.filter((s) => s.topWeight !== null);
   // Bodyweight exercises (pull-ups, push-ups) are tracked by reps instead.
@@ -328,10 +339,14 @@ function Strength({ range }: { range: ProgressRange }) {
             })}
           </ScrollView>
 
-          {!shown ? (
-            error ? <Text style={styles.secondary}>{error}</Text> : <ActivityIndicator color={C.textSecondary} />
+          {loading && error ? (
+            <Text style={styles.secondary}>{error}</Text>
+          ) : !shown ? (
+            <ActivityIndicator color={C.textSecondary} />
           ) : points.length ? (
-            <>
+            <View
+              accessibilityState={{ busy: loading }}
+              style={[styles.strengthBody, loading && slowKey === key && styles.stale]}>
               <LineChart
                 points={points}
                 from={shown.from}
@@ -345,7 +360,7 @@ function Strength({ range }: { range: ProgressRange }) {
                 {latestSession &&
                   ` · last: ${latestSession.topWeight === null ? `${latestSession.reps} reps` : `${fmt(latestSession.topWeight)} ${shown.unit} × ${latestSession.reps}`}`}
               </Text>
-            </>
+            </View>
           ) : (
             <Text style={styles.secondary}>
               No {shown.exercise.name.toLowerCase()} sessions in this range. Try a longer one.
@@ -402,6 +417,8 @@ const styles = StyleSheet.create({
   },
   cancelText: { fontSize: 16, fontWeight: '600', color: C.text },
   pills: { gap: 8 },
+  strengthBody: { gap: 14 },
+  stale: { opacity: 0.5 },
   pill: { borderRadius: 999, paddingVertical: 8, paddingHorizontal: 14, borderWidth: 1 },
   pillOff: { backgroundColor: C.nav, borderColor: C.border },
   pillOn: { backgroundColor: C.accent, borderColor: C.accent },

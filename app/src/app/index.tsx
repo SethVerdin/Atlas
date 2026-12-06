@@ -23,17 +23,18 @@ import { AtlasIcon } from '@/components/atlas/icon';
 import { MacrosSheet } from '@/components/atlas/macros-sheet';
 import { AtlasColors as C } from '@/constants/theme';
 import {
-  getExercises,
+  getDayLog,
   getMessages,
   getToday,
   saveDraft,
   sendMessage,
   type ChatMessage,
+  type DayLog,
   type DraftEdits,
-  type SavedExercise,
   type Today,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { dateKey } from '@/lib/dates';
 
 /** Gap between the top safe-area edge and an open sheet, so the header peeks out. */
 const SHEET_TOP_OFFSET = 48;
@@ -61,14 +62,18 @@ export default function HomeScreen() {
   const [chatError, setChatError] = useState<string | null>(null);
 
   const [today, setToday] = useState<Today | null>(null);
-  const [exercises, setExercises] = useState<SavedExercise[] | null>(null);
+  const [workouts, setWorkouts] = useState<DayLog['workouts'] | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
 
   // Sheets show the last data right away and refresh every time they open.
   const refreshSheet = useCallback((next: Panel) => {
     setSheetError(null);
     if (next === 'macros') getToday().then(setToday).catch((e) => setSheetError(errorText(e)));
-    if (next === 'exercises') getExercises().then(setExercises).catch((e) => setSheetError(errorText(e)));
+    // Today's workouts, from the same day log the calendar's day screen uses.
+    if (next === 'exercises')
+      getDayLog(dateKey(new Date()))
+        .then((log) => setWorkouts(log.workouts))
+        .catch((e) => setSheetError(errorText(e)));
   }, []);
 
   // Loads the feed on arrival, and reloads it (with the open sheet) on coming back from
@@ -209,19 +214,6 @@ export default function HomeScreen() {
               there's no seam where the fade starts; it's too faint to hide anything. */}
           <View pointerEvents="none" style={styles.glow} />
 
-          {/* Starts below the header, so the date stays tappable to close it. The
-              calendar stays open behind a day's screen, so going back returns to it. */}
-          {panel === 'calendar' && (
-            <View style={[StyleSheet.absoluteFill, { top: headerHeight }]}>
-              <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={StyleSheet.absoluteFill}>
-                <Pressable accessibilityLabel="Close" onPress={close} style={styles.scrim} />
-              </Animated.View>
-              <CalendarDropdown
-                onPick={(picked) => router.navigate({ pathname: '/day/[date]', params: { date: picked } })}
-              />
-            </View>
-          )}
-
           {panel && panel !== 'calendar' && (
             <View style={StyleSheet.absoluteFill}>
               <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={StyleSheet.absoluteFill}>
@@ -239,7 +231,8 @@ export default function HomeScreen() {
               )}
               {panel === 'exercises' && (
                 <ExercisesSheet
-                  exercises={exercises}
+                  workouts={workouts}
+                  onLogWorkout={() => compose()}
                   error={sheetError}
                   top={insets.top + SHEET_TOP_OFFSET}
                   onClose={close}
@@ -260,6 +253,23 @@ export default function HomeScreen() {
           />
           <BottomBar active={panel === 'calendar' ? null : panel} onPress={toggle} />
         </View>
+
+        {/* Starts below the header, so the date stays tappable to close it, and covers the
+            chat box and bottom buttons too, so a whole month fits without scrolling. The
+            calendar stays open behind a day's screen, so going back returns to it. */}
+        {panel === 'calendar' && (
+          <View style={[StyleSheet.absoluteFill, { top: headerHeight }]}>
+            <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={StyleSheet.absoluteFill}>
+              <Pressable accessibilityLabel="Close" onPress={close} style={styles.scrim} />
+            </Animated.View>
+            {/* Keeps the card clear of the home indicator. */}
+            <View pointerEvents="box-none" style={[styles.calendarArea, { bottom: insets.bottom }]}>
+              <CalendarDropdown
+                onPick={(picked) => router.navigate({ pathname: '/day/[date]', params: { date: picked } })}
+              />
+            </View>
+          </View>
+        )}
       </View>
     </KeyboardAvoidingView>
   );
@@ -311,5 +321,6 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.8 },
   brand: { fontSize: 15, fontWeight: '700', letterSpacing: 3, color: C.accent },
   scrim: { flex: 1, backgroundColor: C.scrim },
+  calendarArea: { position: 'absolute', top: 0, left: 0, right: 0 },
   bottom: { paddingHorizontal: 12, paddingTop: 8, gap: 10, backgroundColor: C.bg },
 });

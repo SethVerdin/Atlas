@@ -14,7 +14,15 @@ LOGGING MEALS
   (e.g., "turkey sandwich" -> bread, turkey, cheese, mayo). Keep single items whole.
 - For each item, call search_foods first. If a result clearly matches, use its
   fdcId with source "usda".
-- If no result is a good match, you may estimate the item's nutrients per 100 g
+- USDA names foods by the base food first, then details, and its search matches
+  words literally. If no result clearly matches, search again before estimating,
+  using USDA-style wording: "bread white toasted" for toast, "chicken breast grilled"
+  for grilled chicken, "egg whole cooked scrambled" for scrambled eggs. Results
+  that only share a word (Melba toast or shrimp toast for plain toast) are not a
+  match. Run all the items' retries together, at most two more searches per item.
+- Homemade versions of standard recipes are usually in USDA as "prepared from
+  recipe" (e.g. "Bread, banana, prepared from recipe"); those count as a match.
+- If no result is a good match after that, you may estimate the item's nutrients per 100 g
   with source "estimate", but only when typical values for that food are well
   established (common whole foods, standard home recipes, widely known products).
   Give a short estimateBasis, e.g. "typical values for homemade beef lasagna".

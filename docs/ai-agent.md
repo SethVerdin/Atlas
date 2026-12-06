@@ -107,8 +107,10 @@ returned it in the same turn.
     `{ error }` (400 bad input, 503 no `GEMINI_API_KEY`, 502 Gemini failure).
   - `POST /v1/drafts/:messageId/save` `{ items?: [{ itemId, grams }], entries?: [{ logId,
     sets, reps, weight }] }` → `{ draft }` (404 if a newer draft replaced it).
-  - `GET /v1/today` and `GET /v1/exercises` (`api/src/summary.ts`) feed the Macros and
-    Exercises buttons. Both take `?timeZone=`.
+  - `GET /v1/today` (`api/src/summary.ts`) feeds the Macros button. The Exercises button
+    shows today's workouts from `GET /v1/history/days/<today>` (below). `GET
+    /v1/exercises` (also `summary.ts`) lists every saved exercise with its last session,
+    for the Progress screen's exercise picker. All take `?timeZone=`.
   - `GET /v1/progress?days=7|30&timeZone=` (`api/src/progress.ts`): daily nutrition and
     top weights, not used by the app (its Progress screen uses the routes further down).
     Covers the last 7 or 30 calendar days in the user's
