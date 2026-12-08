@@ -31,7 +31,7 @@ export interface SessionContext {
   timeZone: string; // IANA, e.g. "America/New_York"
   units: "lb" | "kg";
   goals?: { kcal?: number; protein_g?: number };
-  pendingDraft?: MealDraft | WorkoutDraft | null; // last unsaved draft shown to the user
+  pendingDrafts?: (MealDraft | WorkoutDraft)[]; // unsaved drafts shown to the user (at most one per kind)
 }
 
 type Part = { text: string } | { functionCall: unknown } | { functionResponse: unknown };
@@ -51,8 +51,8 @@ export function formatSession(s: SessionContext): string {
   const lines = [`Local time: ${localDate} (${s.timeZone})`, `Units: ${s.units}`];
   const goals = [s.goals?.kcal && `${s.goals.kcal} kcal`, s.goals?.protein_g && `${s.goals.protein_g} g protein`];
   if (goals.some(Boolean)) lines.push(`Daily goals: ${goals.filter(Boolean).join(", ")}`);
-  if (s.pendingDraft) {
-    lines.push(`Pending unsaved draft: ${JSON.stringify(compactDraft(s.pendingDraft))}`);
+  for (const d of s.pendingDrafts ?? []) {
+    lines.push(`Pending unsaved ${d.type} draft: ${JSON.stringify(compactDraft(d))}`);
   }
   return `[Session context, provided by the app]\n${lines.join("\n")}\n[End session context]`;
 }

@@ -11,6 +11,13 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MEAL_COLOR = C.accent;
 const WORKOUT_COLOR = C.carbs;
 
+// Day rows shrink to fit the space under the header, so the month never needs scrolling.
+const ROW_MAX = 46;
+const ROW_MIN = 32; // still a comfortable tap target, with room for the number and dots
+// Everything but the day rows: padding (12 × 2), month row (44), two gaps (8 × 2),
+// weekday names (28), legend (24), and a little space below the card (12).
+const FIXED_HEIGHT = 24 + 44 + 16 + 28 + 24 + 12;
+
 type Props = {
   /** Called with the tapped day, as YYYY-MM-DD. */
   onPick: (date: string) => void;
@@ -50,82 +57,100 @@ export function CalendarDropdown({ onPick }: Props) {
   const byDate = new Map((days ?? []).map((d) => [d.date, d]));
   const atCurrentMonth = key >= monthKey(now);
 
-  return (
-    <Animated.View
-      entering={FadeInUp.duration(180)}
-      exiting={FadeOutUp.duration(150)}
-      accessibilityLabel="Calendar"
-      style={styles.dropdown}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.monthRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Previous month"
-            onPress={() => setMonth(addMonths(month, -1))}
-            style={({ pressed }) => [styles.arrow, pressed && styles.pressed]}>
-            <AtlasIcon name="chevronLeft" size={20} color={C.text} />
-          </Pressable>
-          <Text accessibilityRole="header" style={styles.month}>
-            {month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Next month"
-            accessibilityState={{ disabled: atCurrentMonth }}
-            disabled={atCurrentMonth}
-            onPress={() => setMonth(addMonths(month, 1))}
-            style={({ pressed }) => [styles.arrow, atCurrentMonth && styles.disabled, pressed && styles.pressed]}>
-            <AtlasIcon name="chevron" size={20} color={C.text} />
-          </Pressable>
-        </View>
+  // The height there is to fit in (the area under the header), and the row height that fits.
+  const [space, setSpace] = useState(0);
+  const weeks = monthWeeks(month);
+  const rowHeight = space
+    ? Math.max(ROW_MIN, Math.min(ROW_MAX, Math.floor((space - FIXED_HEIGHT) / weeks.length)))
+    : ROW_MAX;
 
-        <View>
-          <View style={styles.week}>
-            {WEEKDAYS.map((d) => (
-              <Text key={d} style={styles.weekday}>
-                {d}
-              </Text>
+  return (
+    // Fills the area under the header only to measure it; taps outside the card reach the scrim.
+    <View pointerEvents="box-none" style={StyleSheet.absoluteFill} onLayout={(e) => setSpace(e.nativeEvent.layout.height)}>
+      <Animated.View
+        entering={FadeInUp.duration(180)}
+        exiting={FadeOutUp.duration(150)}
+        accessibilityLabel="Calendar"
+        style={styles.dropdown}>
+        {/* Only scrolls if the screen is too short even for the smallest rows. */}
+        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <View style={styles.monthRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Previous month"
+              onPress={() => setMonth(addMonths(month, -1))}
+              style={({ pressed }) => [styles.arrow, pressed && styles.pressed]}>
+              <AtlasIcon name="chevronLeft" size={20} color={C.text} />
+            </Pressable>
+            <Text accessibilityRole="header" style={styles.month}>
+              {month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Next month"
+              accessibilityState={{ disabled: atCurrentMonth }}
+              disabled={atCurrentMonth}
+              onPress={() => setMonth(addMonths(month, 1))}
+              style={({ pressed }) => [styles.arrow, atCurrentMonth && styles.disabled, pressed && styles.pressed]}>
+              <AtlasIcon name="chevron" size={20} color={C.text} />
+            </Pressable>
+          </View>
+
+          <View>
+            <View style={styles.week}>
+              {WEEKDAYS.map((d) => (
+                <Text key={d} style={styles.weekday}>
+                  {d}
+                </Text>
+              ))}
+            </View>
+            {weeks.map((week, w) => (
+              <View key={w} style={styles.week}>
+                {week.map((day, i) =>
+                  day ? (
+                    <DayCell
+                      key={i}
+                      day={day}
+                      today={today}
+                      logged={byDate.get(dateKey(day))}
+                      height={rowHeight}
+                      onPick={onPick}
+                    />
+                  ) : (
+                    <View key={i} style={[styles.cell, { height: rowHeight }]} />
+                  ),
+                )}
+              </View>
             ))}
           </View>
-          {monthWeeks(month).map((week, w) => (
-            <View key={w} style={styles.week}>
-              {week.map((day, i) =>
-                day ? (
-                  <DayCell key={i} day={day} today={today} logged={byDate.get(dateKey(day))} onPick={onPick} />
-                ) : (
-                  <View key={i} style={styles.cell} />
-                ),
-              )}
-            </View>
-          ))}
-        </View>
 
-        <View style={styles.legend}>
-          {error ? (
-            <Text style={styles.error}>{error}</Text>
-          ) : !days ? (
-            <ActivityIndicator size="small" color={C.textSecondary} />
-          ) : (
-            <>
-              <View style={styles.legendItem}>
-                <View style={[styles.dot, { backgroundColor: MEAL_COLOR }]} />
-                <Text style={styles.secondary}>Meals</Text>
-              </View>
-              <View style={styles.legendItem}>
-                <View style={[styles.dot, { backgroundColor: WORKOUT_COLOR }]} />
-                <Text style={styles.secondary}>Workouts</Text>
-              </View>
-            </>
-          )}
-        </View>
-      </ScrollView>
-    </Animated.View>
+          <View style={styles.legend}>
+            {error ? (
+              <Text style={styles.error}>{error}</Text>
+            ) : !days ? (
+              <ActivityIndicator size="small" color={C.textSecondary} />
+            ) : (
+              <>
+                <View style={styles.legendItem}>
+                  <View style={[styles.dot, { backgroundColor: MEAL_COLOR }]} />
+                  <Text style={styles.secondary}>Meals</Text>
+                </View>
+                <View style={styles.legendItem}>
+                  <View style={[styles.dot, { backgroundColor: WORKOUT_COLOR }]} />
+                  <Text style={styles.secondary}>Workouts</Text>
+                </View>
+              </>
+            )}
+          </View>
+        </ScrollView>
+      </Animated.View>
+    </View>
   );
 }
 
-type DayCellProps = { day: Date; today: string; logged?: LoggedDay; onPick: (date: string) => void };
+type DayCellProps = { day: Date; today: string; logged?: LoggedDay; height: number; onPick: (date: string) => void };
 
-function DayCell({ day, today, logged, onPick }: DayCellProps) {
+function DayCell({ day, today, logged, height, onPick }: DayCellProps) {
   const key = dateKey(day);
   const isToday = key === today;
   const future = key > today; // YYYY-MM-DD sorts by date
@@ -143,7 +168,12 @@ function DayCell({ day, today, logged, onPick }: DayCellProps) {
       accessibilityState={{ disabled: future }}
       disabled={future}
       onPress={() => onPick(key)}
-      style={({ pressed }) => [styles.cell, isToday && styles.today, pressed && styles.cellPressed]}>
+      style={({ pressed }) => [
+        styles.cell,
+        { height, gap: height < 40 ? 2 : 4 },
+        isToday && styles.today,
+        pressed && styles.cellPressed,
+      ]}>
       <Text style={[styles.dayNumber, isToday && styles.todayNumber, future && styles.disabled]}>{day.getDate()}</Text>
       <View style={styles.dots}>
         {logged?.hasMeals && <View style={[styles.dot, { backgroundColor: MEAL_COLOR }]} />}
@@ -159,7 +189,7 @@ const styles = StyleSheet.create({
     top: 0,
     left: 12,
     right: 12,
-    maxHeight: '100%', // scrolls on short screens
+    maxHeight: '100%',
     backgroundColor: C.surface,
     borderRadius: 24,
     borderWidth: 1,
@@ -176,13 +206,12 @@ const styles = StyleSheet.create({
   weekday: { flex: 1, paddingVertical: 6, textAlign: 'center', fontSize: 12, fontWeight: '500', color: C.textSecondary },
   cell: {
     flex: 1,
-    height: 46,
+    height: ROW_MAX,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
   },
   cellPressed: { backgroundColor: C.bubble },
   today: { borderColor: C.accent },

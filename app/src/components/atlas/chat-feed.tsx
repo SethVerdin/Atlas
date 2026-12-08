@@ -4,14 +4,14 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { AtlasIcon } from '@/components/atlas/icon';
 import { SourceTag } from '@/components/atlas/source-tag';
 import { AtlasColors as C } from '@/constants/theme';
-import type { ChatMessage, DraftEdits, Macros, MealDraft, MealItem, WorkoutDraft, WorkoutEntry } from '@/lib/api';
+import type { ChatMessage, Draft, DraftEdits, Macros, MealDraft, MealItem, WorkoutDraft, WorkoutEntry } from '@/lib/api';
 
 type Props = {
   messages: ChatMessage[];
   /** Text the user just sent, shown until Atlas answers. */
   sending: string | null;
   error: string | null;
-  onSave: (messageId: number, edits: DraftEdits) => Promise<void>;
+  onSave: (messageId: number, type: Draft['type'], edits: DraftEdits) => Promise<void>;
   /** Puts an example into the chat box (from the empty feed's suggestions). */
   onSuggest: (text: string) => void;
 };
@@ -54,11 +54,12 @@ export function ChatFeed({ messages, sending, error, onSave, onSuggest }: Props)
               <View style={styles.agent}>
                 <AtlasLabel />
                 <Text style={styles.agentText}>{m.text}</Text>
-                {m.draft?.type === 'workout' && (
-                  <WorkoutCard draft={m.draft} onSave={(edits) => onSave(m.id, edits)} />
-                )}
-                {m.draft?.type === 'meal' && (
-                  <MealDraftCard draft={m.draft} onSave={(edits) => onSave(m.id, edits)} />
+                {m.drafts.map((d) =>
+                  d.type === 'workout' ? (
+                    <WorkoutCard key="workout" draft={d} onSave={(edits) => onSave(m.id, 'workout', edits)} />
+                  ) : (
+                    <MealDraftCard key="meal" draft={d} onSave={(edits) => onSave(m.id, 'meal', edits)} />
+                  ),
                 )}
               </View>
             )}

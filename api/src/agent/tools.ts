@@ -33,7 +33,10 @@ export const TOOL_DECLARATIONS = [
         parameters: {
           type: "OBJECT",
           properties: {
-            query: { type: "STRING", description: "Single food, e.g. 'scrambled egg'." },
+            query: {
+              type: "STRING",
+              description: "Single food in USDA's wording, base food first, e.g. 'egg scrambled' or 'bread white toasted'.",
+            },
           },
           required: ["query"],
         },

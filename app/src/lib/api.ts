@@ -61,7 +61,8 @@ export type ChatMessage = {
   role: 'user' | 'model';
   text: string;
   createdAt: string;
-  draft: Draft | null;
+  /** Drafts shown under a model message: at most one meal and one workout, meal first. */
+  drafts: Draft[];
 };
 
 export type Today = {
@@ -207,9 +208,9 @@ export async function sendMessage(message: string): Promise<ChatMessage[]> {
   return (await request<{ messages: ChatMessage[] }>('/v1/chat', { message, timeZone: timeZone() })).messages;
 }
 
-/** Saves the draft shown under a model message, with any edits. Returns the saved draft. */
-export async function saveDraft(messageId: number, edits: DraftEdits = {}): Promise<Draft> {
-  return (await request<{ draft: Draft }>(`/v1/drafts/${messageId}/save`, edits)).draft;
+/** Saves the meal or workout draft shown under a model message, with any edits. Returns the saved draft. */
+export async function saveDraft(messageId: number, type: Draft['type'], edits: DraftEdits = {}): Promise<Draft> {
+  return (await request<{ draft: Draft }>(`/v1/drafts/${messageId}/save`, { ...edits, type })).draft;
 }
 
 export async function getToday(): Promise<Today> {

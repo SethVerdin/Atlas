@@ -31,7 +31,11 @@ or a less common food, so the agent can estimate as a fallback. Each food in a m
 goes through these steps:
 
 1. **USDA first.** The agent searches USDA FoodData Central. If a result clearly
-   matches, its values are used and the item is labeled **USDA**.
+   matches, its values are used and the item is labeled **USDA**. USDA's search matches
+   words literally and names foods base-first ("toast" finds Melba toast; plain toast is
+   "Bread, white, toasted"), so when nothing matches the agent searches again in USDA's
+   wording before estimating. Homemade versions of standard recipes are often in USDA as
+   "prepared from recipe" (e.g. homemade banana bread), so they're labeled USDA too.
 2. **Estimate as a fallback.** If nothing matches but the food's typical values are
    well established (common whole foods, standard home recipes, widely known
    products), the agent estimates calories, protein, carbs, and fat per 100 g. It
@@ -70,7 +74,7 @@ Atlas/
 │   │   ├── migrate.ts          CLI: npm run db:migrate, npm run db:new-migration
 │   │   ├── chat.ts             Chat feed: GET /v1/messages, POST /v1/chat, POST /v1/drafts/:id/save
 │   │   ├── drafts.ts           Stores drafts as status 'draft' rows; Save applies edits and marks them saved
-│   │   ├── summary.ts          GET /v1/today (Macros button), GET /v1/exercises (Exercises button)
+│   │   ├── summary.ts          GET /v1/today (Macros button), GET /v1/exercises (Progress exercise picker)
 │   │   ├── progress.ts         GET /v1/progress: daily totals vs. goals, top weight per exercise;
 │   │   │                       GET /v1/progress/exercises/:id (strength graph)
 │   │   ├── weights.ts          GET / POST /v1/weights: daily weigh-ins (body weight graph)
@@ -255,8 +259,9 @@ Then **Home**. Everything on it comes from the API and database.
 - **Macros** (bottom left): today's calories and protein / carbs / fat against your
   goals, from saved meals only, plus today's meals. Tap a meal to see what you ate, and
   tap Edit there to change the grams.
-- **Exercises** (bottom right): each saved exercise with its last session, filtered by
-  Push / Pull / Legs. Tap one to start a message with its name.
+- **Exercises** (bottom right): like Macros, but for today's workouts: how many exercises
+  and sets, then each workout with its sets × reps · weight. Tap an exercise to start a
+  message with its name. Past days are in the calendar.
 - **Calendar** (tap the date above "Today"): drops down a month, with a green dot on days
   with saved meals and a blue dot on days with saved workouts. Tap today or any earlier day
   to open a screen with everything saved that day. Back returns to the calendar.

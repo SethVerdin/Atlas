@@ -10,12 +10,19 @@ import { ToolArgs, type ToolName } from "./tools";
 import { lookupFood, searchFoods } from "./usda";
 import { buildWorkoutDraft } from "./workoutDraft";
 
+export interface TurnDrafts {
+  meal?: MealDraft;
+  workout?: WorkoutDraft;
+}
+
 export interface ToolContext {
   userId: number;
   timeZone: string;
   goals: Goals;
   seenFdcIds: Set<number>; // fdcIds returned by search_foods during this turn
-  draft: MealDraft | WorkoutDraft | null; // latest draft built during this turn
+  // Latest draft of each kind built during this turn. One message can log a meal
+  // and a workout, so both are kept and stored.
+  drafts: TurnDrafts;
 }
 
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
@@ -60,13 +67,13 @@ async function run(name: ToolName, rawArgs: unknown, ctx: ToolContext): Promise<
     }
 
     case "draft_meal": {
-      ctx.draft = await buildMealDraft(rawArgs, ctx.seenFdcIds, lookupFood);
-      return { draft: ctx.draft };
+      ctx.drafts.meal = await buildMealDraft(rawArgs, ctx.seenFdcIds, lookupFood);
+      return { draft: ctx.drafts.meal };
     }
 
     case "draft_workout": {
-      ctx.draft = await buildWorkoutDraft(rawArgs, ctx.userId);
-      return { draft: ctx.draft };
+      ctx.drafts.workout = await buildWorkoutDraft(rawArgs, ctx.userId);
+      return { draft: ctx.drafts.workout };
     }
 
     case "get_nutrition_summary": {

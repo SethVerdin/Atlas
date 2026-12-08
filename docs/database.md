@@ -58,7 +58,7 @@ erDiagram
 | `usda_foods` | USDA food | cache of per-100 g values from `search_foods` |
 | `meals` | meal | meal cards, Today's macros meal list |
 | `meal_items` | food in a meal | USDA / ESTIMATED badges, grams, per-item calories |
-| `exercises` | exercise | Saved exercises list, Push / Pull / Legs filters, body diagram |
+| `exercises` | exercise | Exercise names on workout cards, Progress exercise picker, body diagram |
 | `workout_logs` | exercise done once | workout cards ("3 × 8 · 185 lb"), "Last: …" |
 | `body_weights` | weigh-in (one per day) | Progress screen: daily weigh-in and body weight graph |
 
