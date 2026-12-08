@@ -96,7 +96,7 @@ export function toWorkoutEntry(r: any): WorkoutEntryView {
   };
 }
 
-/** Stores the turn's draft, replacing the user's earlier unsaved draft of the same kind. */
+/** Stores one of the turn's drafts, replacing the user's earlier unsaved draft of the same kind. */
 export async function storeDraft(
   client: Queryable,
   args: {
@@ -174,62 +174,76 @@ async function findOrCreateExercise(client: Queryable, userId: number, name: str
   return created.rows[0].exercise_id;
 }
 
-/** Drafts (unsaved or saved) shown under the given messages, by message ID. */
+/**
+ * Drafts (unsaved or saved) shown under the given messages, by message ID. A
+ * message can carry one meal and one workout (meal first).
+ */
 export async function loadDraftViews(userId: number, messageIds: number[], q: Queryable = db) {
-  const views = new Map<number, DraftView>();
+  const meals = new Map<number, MealView>();
+  const workouts = new Map<number, WorkoutView>();
+  const views = new Map<number, DraftView[]>();
   if (!messageIds.length) return views;
 
-  const meals = await q.query(
+  const mealRows = await q.query(
     `select m.chat_message_id, m.status, m.meal_type, ${MEAL_ITEM_COLUMNS}
      from meals m join meal_items i using (meal_id)
      where m.user_id = $1 and m.chat_message_id = any($2)
      order by i.item_id`,
     [userId, messageIds],
   );
-  for (const r of meals.rows) {
-    let view = views.get(r.chat_message_id) as MealView | undefined;
+  for (const r of mealRows.rows) {
+    let view = meals.get(r.chat_message_id);
     if (!view) {
       view = { type: "meal", status: r.status, mealType: r.meal_type, items: [], totals: { kcal: 0, protein_g: 0, carbs_g: 0, fat_g: 0 } };
-      views.set(r.chat_message_id, view);
+      meals.set(r.chat_message_id, view);
     }
     view.items.push(toMealItem(r));
   }
-  for (const view of views.values()) {
-    if (view.type === "meal") view.totals = sumItems(view.items);
-  }
+  for (const view of meals.values()) view.totals = sumItems(view.items);
 
-  const workouts = await q.query(
+  const workoutRows = await q.query(
     `select w.chat_message_id, w.status, w.log_id, w.exercise_id, e.name, w.sets, w.reps, w.weight, w.unit
      from workout_logs w join exercises e using (exercise_id)
      where w.user_id = $1 and w.chat_message_id = any($2)
      order by w.log_id`,
     [userId, messageIds],
   );
-  for (const r of workouts.rows) {
-    let view = views.get(r.chat_message_id) as WorkoutView | undefined;
+  for (const r of workoutRows.rows) {
+    let view = workouts.get(r.chat_message_id);
     if (!view) {
       view = { type: "workout", status: r.status, entries: [] };
-      views.set(r.chat_message_id, view);
+      workouts.set(r.chat_message_id, view);
     }
     view.entries.push(toWorkoutEntry(r));
+  }
+
+  for (const id of messageIds) {
+    const list = [meals.get(id), workouts.get(id)].filter((v) => v !== undefined);
+    if (list.length) views.set(id, list);
   }
   return views;
 }
 
-/** The user's latest unsaved draft, in the agent's shape, for the session context. */
-export async function pendingDraftForAgent(userId: number): Promise<MealDraft | WorkoutDraft | null> {
-  const latest = await db.query<{ chat_message_id: number }>(
-    `select chat_message_id from (
-       select chat_message_id, created_at from meals where user_id = $1 and status = 'draft'
+/**
+ * The user's unsaved drafts (at most one meal and one workout, since storing a
+ * draft replaces the earlier one of its kind), in the agent's shape, for the
+ * session context.
+ */
+export async function pendingDraftsForAgent(userId: number): Promise<(MealDraft | WorkoutDraft)[]> {
+  const pending = await db.query<{ chat_message_id: number }>(
+    `select distinct chat_message_id from (
+       select chat_message_id from meals where user_id = $1 and status = 'draft'
        union all
-       select chat_message_id, created_at from workout_logs where user_id = $1 and status = 'draft'
-     ) d where chat_message_id is not null order by created_at desc limit 1`,
+       select chat_message_id from workout_logs where user_id = $1 and status = 'draft'
+     ) d where chat_message_id is not null`,
     [userId],
   );
-  if (!latest.rows.length) return null;
-  const view = (await loadDraftViews(userId, [latest.rows[0].chat_message_id])).get(latest.rows[0].chat_message_id);
-  if (!view) return null;
+  const ids = pending.rows.map((r) => r.chat_message_id);
+  const views = [...(await loadDraftViews(userId, ids)).values()].flat().filter((v) => v.status === "draft");
+  return views.map(toAgentDraft);
+}
 
+function toAgentDraft(view: DraftView): MealDraft | WorkoutDraft {
   if (view.type === "meal") {
     return {
       type: "meal",
@@ -255,8 +269,16 @@ export async function pendingDraftForAgent(userId: number): Promise<MealDraft | 
   };
 }
 
+function pickDraft(views: DraftView[] | undefined, type: DraftView["type"] | undefined) {
+  if (!views) return undefined;
+  if (type) return views.find((v) => v.type === type);
+  return views.length === 1 ? views[0] : undefined;
+}
+
 /** Edits the user made before tapping Save. IDs must belong to the draft being saved. */
 export const DraftEdits = z.object({
+  // Which draft under the message to save. Optional when the message has only one.
+  type: z.enum(["meal", "workout"]).optional(),
   items: z.array(z.object({ itemId: z.number().int(), grams: z.number().positive().max(3000) })).max(30).optional(),
   entries: z
     .array(
@@ -272,14 +294,15 @@ export const DraftEdits = z.object({
 });
 
 /**
- * Applies edits and marks the message's draft saved. Safe to repeat: an already
- * saved draft is returned unchanged. Returns null if the message has no draft.
+ * Applies edits and marks one of the message's drafts saved (edits.type picks
+ * which). Safe to repeat: an already saved draft is returned unchanged. Returns
+ * null if the message has no such draft.
  */
 export async function saveDraft(userId: number, messageId: number, edits: z.infer<typeof DraftEdits>) {
   const client = await db.connect();
   try {
     await client.query("begin");
-    const current = (await loadDraftViews(userId, [messageId], client)).get(messageId);
+    const current = pickDraft((await loadDraftViews(userId, [messageId], client)).get(messageId), edits.type);
     if (!current) {
       await client.query("rollback");
       return null;
@@ -317,7 +340,7 @@ export async function saveDraft(userId: number, messageId: number, edits: z.infe
       );
     }
 
-    const saved = (await loadDraftViews(userId, [messageId], client)).get(messageId)!;
+    const saved = pickDraft((await loadDraftViews(userId, [messageId], client)).get(messageId), current.type)!;
     await client.query("commit");
     return saved;
   } catch (err) {

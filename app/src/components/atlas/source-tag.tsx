@@ -56,7 +56,8 @@ export function SourceTag({ source }: { source: Source }) {
           {/* Behind the card, so only taps outside it close the pop-up. */}
           <Pressable accessibilityLabel="Close" onPress={close} style={[StyleSheet.absoluteFill, styles.scrim]} />
           <View accessibilityViewIsModal style={styles.card}>
-            <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+            {/* Still scrolls when zoomed in or with large text; only the bar is hidden, like the feed. */}
+            <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
               <Text accessibilityRole="header" style={styles.title}>
                 Where these numbers come from
               </Text>

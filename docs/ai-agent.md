@@ -34,7 +34,7 @@ Gemini is stateless, so every call sends:
    Local time: 2026-10-08, 08:14 (America/New_York)
    Units: lb
    Daily goals: 2400 kcal, 160 g protein
-   Pending unsaved draft: {...}
+   Pending unsaved meal draft: {...}      (one line per pending draft, meal and/or workout)
    [End session context]
 
    2 scrambled eggs and a slice of my mom's banana bread
@@ -101,12 +101,14 @@ returned it in the same turn.
 - **CI:** the agent files are part of the API, so CI lints, type-checks, and builds them
   on every pull request (see the README's Continuous integration section).
 - **Endpoints** (the app calls all but `/v1/progress` through `app/src/lib/api.ts`):
-  - `GET /v1/messages`: the stored feed (last 100), each model message with its draft.
+  - `GET /v1/messages`: the stored feed (last 100), each model message with its `drafts`
+    (at most one meal and one workout: one message can log both).
   - `POST /v1/chat` `{ message, timeZone }` → `{ messages: [user, model] }`. History
     is loaded from `chat_messages`, so the app no longer sends it. Errors return
     `{ error }` (400 bad input, 503 no `GEMINI_API_KEY`, 502 Gemini failure).
-  - `POST /v1/drafts/:messageId/save` `{ items?: [{ itemId, grams }], entries?: [{ logId,
-    sets, reps, weight }] }` → `{ draft }` (404 if a newer draft replaced it).
+  - `POST /v1/drafts/:messageId/save` `{ type?: "meal" | "workout", items?: [{ itemId, grams }],
+    entries?: [{ logId, sets, reps, weight }] }` → `{ draft }` (404 if a newer draft replaced it).
+    `type` picks which draft to save; it may be left out when the message has only one.
   - `GET /v1/today` (`api/src/summary.ts`) feeds the Macros button. The Exercises button
     shows today's workouts from `GET /v1/history/days/<today>` (below). `GET
     /v1/exercises` (also `summary.ts`) lists every saved exercise with its last session,

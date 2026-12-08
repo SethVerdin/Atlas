@@ -1,11 +1,11 @@
 // Chat for the home screen feed.
 //
-//   GET  /v1/messages          the feed: stored messages, each with its draft (if any)
+//   GET  /v1/messages          the feed: stored messages, each with its drafts (if any)
 //   POST /v1/chat              one agent turn (docs/ai-agent.md, "Agent loop")
-//   POST /v1/drafts/:id/save   save the draft shown under model message :id
+//   POST /v1/drafts/:id/save   save a draft shown under model message :id (body.type picks meal or workout)
 //
 // History is stored in chat_messages and loaded here, so the app sends only the
-// new message. A turn's draft is stored with status = 'draft' (src/drafts.ts) and
+// new message. A turn's drafts (at most one meal and one workout) are stored with status = 'draft' (src/drafts.ts) and
 // counts nowhere until the user taps Save.
 
 import type { FastifyInstance } from "fastify";
@@ -14,7 +14,7 @@ import { MAX_HISTORY_MESSAGES, type StoredMessage } from "./agent/context";
 import { GeminiError } from "./agent/gemini";
 import { runChatTurn } from "./agent/loop";
 import { db } from "./db";
-import { DraftEdits, loadDraftViews, pendingDraftForAgent, saveDraft, storeDraft } from "./drafts";
+import { DraftEdits, loadDraftViews, pendingDraftsForAgent, saveDraft, storeDraft } from "./drafts";
 import { isValidTimeZone } from "./time";
 import { currentUserId, loadUser } from "./user";
 
@@ -40,7 +40,7 @@ async function withDrafts(userId: number, rows: MessageRow[]) {
     role: r.role,
     text: r.text,
     createdAt: r.created_at.toISOString(),
-    draft: drafts.get(r.message_id) ?? null,
+    drafts: drafts.get(r.message_id) ?? [],
   }));
 }
 
@@ -84,9 +84,9 @@ export async function registerChatRoutes(app: FastifyInstance) {
           timeZone,
           units: user.units,
           goals: { kcal: user.goals.kcal ?? undefined, protein_g: user.goals.protein_g ?? undefined },
-          pendingDraft: await pendingDraftForAgent(userId),
+          pendingDrafts: await pendingDraftsForAgent(userId),
         },
-        { userId, timeZone, goals: user.goals, seenFdcIds: new Set(), draft: null },
+        { userId, timeZone, goals: user.goals, seenFdcIds: new Set(), drafts: {} },
       );
     } catch (err) {
       if (err instanceof GeminiError) {
@@ -111,14 +111,14 @@ export async function registerChatRoutes(app: FastifyInstance) {
          returning message_id, role, text, created_at`,
         [userId, result.reply],
       );
-      if (result.draft) {
+      for (const draft of result.drafts) {
         await storeDraft(client, {
           userId,
           messageId: modelMsg.rows[0].message_id,
           rawText: message,
           timeZone,
           units: user.units,
-          draft: result.draft,
+          draft,
         });
       }
       await client.query("commit");
@@ -130,7 +130,7 @@ export async function registerChatRoutes(app: FastifyInstance) {
       client.release();
     }
 
-    // Same shape as GET /v1/messages, with the stored draft attached.
+    // Same shape as GET /v1/messages, with the stored drafts attached.
     return { messages: await withDrafts(userId, stored) };
   });
 

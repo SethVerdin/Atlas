@@ -12,7 +12,7 @@ const MAX_GEMINI_CALLS = 5;
 
 export interface TurnResult {
   reply: string;
-  draft: MealDraft | WorkoutDraft | null;
+  drafts: (MealDraft | WorkoutDraft)[]; // at most one meal and one workout
 }
 
 export async function runChatTurn(
@@ -34,7 +34,8 @@ export async function runChatTurn(
         .map((p) => p.text)
         .join("")
         .trim();
-      return { reply: text || fallbackReply(ctx.draft), draft: ctx.draft };
+      const drafts = turnDrafts(ctx);
+      return { reply: text || fallbackReply(drafts), drafts };
     }
 
     // The model turn goes back unchanged (it may carry thought signatures).
@@ -48,12 +49,20 @@ export async function runChatTurn(
     contents.push({ role: "user", parts: responses });
   }
 
+  const drafts = turnDrafts(ctx);
   return {
-    reply: ctx.draft ? fallbackReply(ctx.draft) : "Sorry, I couldn't finish that one. Could you say it a different way?",
-    draft: ctx.draft,
+    reply: drafts.length ? fallbackReply(drafts) : "Sorry, I couldn't finish that one. Could you say it a different way?",
+    drafts,
   };
 }
 
-function fallbackReply(draft: MealDraft | WorkoutDraft | null): string {
-  return draft ? "Drafted. Review it, edit if needed, then tap Save." : "Sorry, I didn't catch that.";
+function turnDrafts(ctx: ToolContext): (MealDraft | WorkoutDraft)[] {
+  return [ctx.drafts.meal, ctx.drafts.workout].filter((d) => d !== undefined);
+}
+
+function fallbackReply(drafts: (MealDraft | WorkoutDraft)[]): string {
+  if (!drafts.length) return "Sorry, I didn't catch that.";
+  return drafts.length > 1
+    ? "Drafted both. Review them, edit if needed, then tap Save on each."
+    : "Drafted. Review it, edit if needed, then tap Save.";
 }

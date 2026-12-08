@@ -30,6 +30,7 @@ import {
   sendMessage,
   type ChatMessage,
   type DayLog,
+  type Draft,
   type DraftEdits,
   type Today,
 } from '@/lib/api';
@@ -128,11 +129,13 @@ export default function HomeScreen() {
     }
   };
 
-  const save = async (messageId: number, edits: DraftEdits) => {
+  const save = async (messageId: number, type: Draft['type'], edits: DraftEdits) => {
     setChatError(null);
     try {
-      const draft = await saveDraft(messageId, edits);
-      setMessages((m) => m.map((x) => (x.id === messageId ? { ...x, draft } : x)));
+      const draft = await saveDraft(messageId, type, edits);
+      setMessages((m) =>
+        m.map((x) => (x.id === messageId ? { ...x, drafts: x.drafts.map((d) => (d.type === type ? draft : d)) } : x)),
+      );
     } catch (e) {
       setChatError(errorText(e));
       // A newer draft may have replaced this one; reload so the feed matches the server.
@@ -305,7 +308,7 @@ const styles = StyleSheet.create({
   dateRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   date: { fontSize: 13, color: C.textSecondary },
   dateOpen: { color: C.accent },
-  title: { fontSize: 30, fontWeight: '700', letterSpacing: -0.5, color: C.text },
+  title: { fontSize: 20, fontWeight: '700', letterSpacing: -0.3, color: C.text },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   // Round header buttons (progress, your info, sign out).
   headerButton: {
@@ -319,7 +322,7 @@ const styles = StyleSheet.create({
     borderColor: C.border,
   },
   pressed: { opacity: 0.8 },
-  brand: { fontSize: 15, fontWeight: '700', letterSpacing: 3, color: C.accent },
+  brand: { fontSize: 20, fontWeight: '700', letterSpacing: 3, color: C.accent },
   scrim: { flex: 1, backgroundColor: C.scrim },
   calendarArea: { position: 'absolute', top: 0, left: 0, right: 0 },
   bottom: { paddingHorizontal: 12, paddingTop: 8, gap: 10, backgroundColor: C.bg },

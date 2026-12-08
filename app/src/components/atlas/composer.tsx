@@ -100,15 +100,16 @@ export const Composer = forwardRef<TextInput, Props>(function Composer({ value, 
 });
 
 const styles = StyleSheet.create({
+  // Same fill and edge as the Macros and Exercises buttons below, so the bottom reads as one.
   box: {
-    backgroundColor: C.surface,
+    backgroundColor: C.bubble,
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: C.borderStrong,
     borderRadius: 24,
-    paddingTop: 12,
-    paddingBottom: 8,
+    paddingTop: 8,
+    paddingBottom: 4,
     paddingHorizontal: 14,
-    gap: 4,
+    gap: 0,
   },
   boxFocused: { borderColor: C.accent },
   input: {
@@ -126,9 +127,19 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   hint: { flex: 1, fontSize: 12, color: C.textSecondary },
-  iconButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  listening: { backgroundColor: C.accent, boxShadow: '0 0 0 6px rgba(198, 242, 78, 0.18)' },
-  send: { backgroundColor: C.accent },
-  sendOff: { backgroundColor: C.bubble },
+  // A slightly darker fill and hairline edge so the buttons stand out from the box without shouting.
+  iconButton: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: C.surface2,
+    borderWidth: 1,
+    borderColor: C.borderStrong,
+  },
+  listening: { backgroundColor: C.accent, borderColor: C.accent, boxShadow: '0 0 0 6px rgba(198, 242, 78, 0.18)' },
+  send: { backgroundColor: C.accent, borderColor: C.accent },
+  sendOff: { backgroundColor: C.surface2 },
   pressed: { opacity: 0.8 },
 });

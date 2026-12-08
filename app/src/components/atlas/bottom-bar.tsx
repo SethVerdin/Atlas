@@ -50,9 +50,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+    borderWidth: 1,
   },
-  navButtonIdle: { backgroundColor: C.nav, borderWidth: 1, borderColor: C.border },
-  navButtonActive: { backgroundColor: C.accent },
+  // Same soft fill and hairline edge as the composer's buttons.
+  navButtonIdle: { backgroundColor: C.bubble, borderColor: C.borderStrong },
+  navButtonActive: { backgroundColor: C.accent, borderColor: C.accent },
   navLabel: { fontSize: 14, fontWeight: '600' },
   pressed: { opacity: 0.85 },
 });
